@@ -11,6 +11,7 @@ mod macos_window;
 mod mcp;
 mod obs;
 mod privacy;
+mod system_monitor;
 mod tray;
 mod updater;
 #[cfg(windows)]
@@ -945,6 +946,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     patch.collar_color = config::normalize_collar_color(&patch.collar_color);
     patch.headphone_mode = config::normalize_headphone_mode(&patch.headphone_mode);
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
+    patch.system_monitor_interval = patch.system_monitor_interval.clamp(1, 30);
     patch.language = config::normalize_language(&patch.language);
 
     let (
@@ -5952,6 +5954,7 @@ pub fn run() {
                 paused_for_setup.clone(),
             );
             ambient::start_ambient_watcher(handle.clone(), paused_for_setup.clone());
+            system_monitor::start(handle.clone(), settings_for_setup.clone());
             start_hit_test_loop(
                 handle.clone(),
                 settings_for_setup,
@@ -6046,6 +6049,8 @@ pub fn run() {
             get_settings,
             get_resolved_locale,
             trim_idle_memory,
+            system_monitor::get_system_metrics,
+            system_monitor::set_system_monitor_enabled,
             get_cats,
             get_game_active,
             get_admin_status,

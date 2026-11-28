@@ -448,6 +448,24 @@
             </div>
 
             <div class="dp-sys-group">
+              <div class="dp-sys-group-title">系统监控</div>
+              <div class="dp-sys-list">
+                <button class="toggle-row" data-action="toggle-system-monitor" type="button" role="switch" aria-checked="true" id="sw-system-monitor">
+                  <span class="toggle-label">显示 CPU 与内存占用</span>
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                </button>
+                <div class="setting-row">
+                  <span class="setting-label">采样间隔</span>
+                  <div class="seg-control seg-3">
+                    <button class="seg-btn" data-sysinterval="2" type="button">2 秒</button>
+                    <button class="seg-btn active" data-sysinterval="3" type="button">3 秒</button>
+                    <button class="seg-btn" data-sysinterval="5" type="button">5 秒</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="dp-sys-group">
               <div class="dp-sys-group-title" data-i18n="menu.sys_group_actions">快捷操作</div>
               <div class="dp-sys-links sys-action-row" id="sys-action-row">
                 <button class="sub-action-btn" data-action="reset-pos" type="button" data-i18n-title="menu.reset_pos" title="重置位置到右下角">

@@ -66,6 +66,8 @@ interface AppSettings {
   companionAmbient?: boolean;
   companionProactive?: boolean;
   companionTypingSemantics?: boolean;
+  systemMonitorEnabled?: boolean;
+  systemMonitorInterval?: number;
 }
 
 interface UpdateInfo {
@@ -531,6 +533,15 @@ function syncUI(): void {
   setToggleSwitch('sw-lock', settings.clickThroughLocked);
   setToggleSwitch('sw-sound', settings.soundEnabled);
   setToggleSwitch('sw-typing-sound', Boolean(settings.typingSoundEnabled));
+  setToggleSwitch('sw-system-monitor', settings.systemMonitorEnabled !== false);
+  const sysInterval = String(
+    settings.systemMonitorInterval === 2 || settings.systemMonitorInterval === 5
+      ? settings.systemMonitorInterval
+      : 3,
+  );
+  document.querySelectorAll<HTMLButtonElement>('[data-sysinterval]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.sysinterval === sysInterval);
+  });
   setToggleSwitch('sw-top', settings.alwaysOnTop);
   setToggleSwitch('sw-autostart', settings.autostart);
   setToggleSwitch('sw-mcp', settings.mcpEnabled);
@@ -908,7 +919,7 @@ async function bootstrap(): Promise<void> {
     }
 
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-kbtheme], [data-tailmode], [data-fpscap], [data-livechroma]',
+      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-kbtheme], [data-tailmode], [data-fpscap], [data-sysinterval], [data-livechroma]',
     );
     if (!target) return;
 
@@ -922,6 +933,12 @@ async function bootstrap(): Promise<void> {
       const fpsAttr = target.dataset.fpscap;
       if (fpsAttr === '0' || fpsAttr === '30') {
         void applySettingsPatch({ fpsCap: fpsAttr === '30' ? 30 : 0 });
+        return;
+      }
+
+      const sysIntervalAttr = target.dataset.sysinterval;
+      if (sysIntervalAttr === '2' || sysIntervalAttr === '3' || sysIntervalAttr === '5') {
+        void applySettingsPatch({ systemMonitorInterval: Number(sysIntervalAttr) });
         return;
       }
 
@@ -1000,6 +1017,9 @@ async function bootstrap(): Promise<void> {
         }
         case 'toggle-privacy':
           void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
+          break;
+        case 'toggle-system-monitor':
+          void applySettingsPatch({ systemMonitorEnabled: !(settings.systemMonitorEnabled !== false) });
           break;
         case 'toggle-companion-bond':
           void applySettingsPatch({ companionBond: !(settings.companionBond !== false) });

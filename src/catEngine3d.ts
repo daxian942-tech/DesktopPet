@@ -920,6 +920,8 @@ export class KuroCatEngine3D {
   private petting = false;
   private careMood: PetMood = 'idle';
   private careMoodUntil = -100;
+  /** 系统负载氛围：CPU 高→喘/眯眼/趴，内存高→肚子鼓。由 SystemMonitor 每 3s 推入。 */
+  private systemVibe = { cpu: 0, mem: 0 };
   /** 照顾场景道具（碗 / 水碗 / 球 / 洗澡水），挂在 scene 上，猫和非猫共用。 */
   private careScene!: CareScene3DHandle;
   /** 猫 / 12 只动物共用的跳跃状态机，2D 引擎也有一个同样的实例 */
@@ -2985,6 +2987,15 @@ export class KuroCatEngine3D {
     this.jump.preview(kind, amt);
   }
 
+  /** System load ambience. Values are already smoothed by SystemMonitor. */
+  public setSystemVibe(v: { cpu: number; mem: number }): void {
+    this.systemVibe = {
+      cpu: Math.max(0, Math.min(1, v.cpu || 0)),
+      mem: Math.max(0, Math.min(1, v.mem || 0)),
+    };
+    this.speciesModels.setSystemVibe(this.systemVibe);
+  }
+
   /** Kick off a short care-feedback expression on the independent species. */
   public triggerCareMood(mood: PetMood, durationSec = 1.8): void {
     this.careMood = mood;
@@ -4350,7 +4361,7 @@ export class KuroCatEngine3D {
         scruff * 0.07) *
         peekCalm +
       (petActive ? 0.025 * peek : 0) +
-      Math.sin(t * 2.0) * 0.014;
+      Math.sin(t * (2.0 + this.systemVibe.cpu * 3.2)) * 0.014;
 
     // Suppress lateral spine-lean (e.g. mousing -0.24) during sideways ±1.28 rad Edge-Peek so it NEVER
     // rotates into an asymmetric ±29px vertical head shift that strands one paw and buries the other!
@@ -4359,6 +4370,9 @@ export class KuroCatEngine3D {
     this.bend.squash = this.sSquash.step(targetSquash, dt);
     this.bend.bellySwell =
       (this.sleepAmt * 0.095 + (typingActive ? 0.035 : 0) - scruff * 0.16 - this.stretchAmt * 0.05) * peekCalm;
+    // 系统负载氛围（叠加，不覆盖原动画）：CPU 高压扁趴下，内存高肚子鼓
+    this.bend.squash += this.systemVibe.cpu * 0.055;
+    this.bend.bellySwell += this.systemVibe.mem * 0.045;
 
     // Lift gently within top frustum headroom & true scruff-pivoted pendulum-swing when scruffed, OR dock head-only flush against screen edge when peeking!
     const baseRotZ = clamp(scruff * this.scruffSwing * 0.21, -0.38, 0.38);
@@ -4402,6 +4416,7 @@ export class KuroCatEngine3D {
     this.catRoot.position.y += liftWorld - crouchWorld;
     this.catRoot.rotation.z += jumpPose.tilt;
     this.catRoot.scale.set(0.9 * jumpPose.squashX, 0.9 * jumpPose.squashY, 0.9);
+    this.catRoot.scale.y *= 1 - this.systemVibe.cpu * 0.05;
     // 接触影子留在地面：抵消根节点位移，并随离地高度缩小、变淡
     this.catShadow.position.y = 0.003 - liftWorld + crouchWorld;
     this.catShadow.scale.setScalar(jumpPose.shadowScale);
@@ -4532,6 +4547,10 @@ export class KuroCatEngine3D {
       this.lickTongueMesh.visible = true;
       const ls = 0.4 + 0.65 * Math.min(1, this.groomLickAmt);
       this.lickTongueMesh.scale.set(0.88 * ls, 1.08 * ls, 1);
+    } else if (this.systemVibe.cpu > 0.58) {
+      // 高负载喘气：不覆盖舔毛动作，只在空闲时吐一点舌头
+      this.lickTongueMesh.visible = true;
+      this.lickTongueMesh.scale.set(0.88, 1.08 * (0.55 + this.systemVibe.cpu * 0.55), 1);
     } else {
       this.lickTongueMesh.visible = false;
     }
@@ -4647,7 +4666,7 @@ export class KuroCatEngine3D {
       e.squintSlit.visible = isPetSquint;
 
       if (showOpenEye) {
-        const lidClose = Math.max(blinkClose * 0.8, dozeClose * 0.86);
+        const lidClose = Math.max(blinkClose * 0.8, dozeClose * 0.86, this.systemVibe.cpu * 0.42);
         const eScale = this.currentContour.eyeScale;
         const eAspect = this.currentContour.eyeAspect;
         const irisRx = 0.156 * eScale * (1 + curious * 0.06 + scruff * 0.09);

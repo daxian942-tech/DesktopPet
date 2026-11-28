@@ -12,6 +12,7 @@ import {
 } from './catEngine';
 import { catAudio } from './audio';
 import { AgentCompanionController, type AgentCompanionEvent } from './agentCompanion';
+import { SystemMonitor, type SystemMetrics } from './systemMonitor';
 import {
   CompanionFeatures,
   type CompanionAction,
@@ -86,6 +87,8 @@ interface AppSettings {
   companionAmbient?: boolean;
   companionProactive?: boolean;
   companionTypingSemantics?: boolean;
+  systemMonitorEnabled?: boolean;
+  systemMonitorInterval?: number;
 }
 
 type InputEvent =
@@ -199,6 +202,8 @@ let settings: AppSettings = {
   companionAmbient: true,
   companionProactive: false,
   companionTypingSemantics: false,
+  systemMonitorEnabled: true,
+  systemMonitorInterval: 3,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -231,6 +236,7 @@ const btnTailCancelEl = document.getElementById('btn-tail-cancel') as HTMLButton
 const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
 const agentBubbleEl = document.getElementById('agent-bubble') as HTMLDivElement | null;
+const sysCapsuleEl = document.getElementById('sys-capsule') as HTMLDivElement | null;
 const careQuickbarEl = document.getElementById('care-quickbar') as HTMLDivElement | null;
 const engine = new KuroCatEngine(canvas);
 engine.onDeepSleep = () => {
@@ -253,6 +259,22 @@ const agentCompanion = new AgentCompanionController({
   getTarget: () => (active3d && engine3d ? engine3d : engine),
   is3DTarget: () => Boolean(active3d && engine3d),
   allowSound: () => settings.soundEnabled !== false,
+});
+
+/** CPU/memory monitor: capsule + sober alerts + physical vibe for the pet. */
+const systemMonitor = new SystemMonitor(sysCapsuleEl, {
+  onMetrics: (_m, vibe) => {
+    engine.setSystemVibe(vibe);
+    engine3d?.setSystemVibe(vibe);
+  },
+  onWarn: (text) => {
+    agentCompanion.handleEvent({
+      kind: 'bubble',
+      source: 'system-monitor',
+      text,
+      ttlMs: 6000,
+    });
+  },
 });
 
 /* ---------------- Companion features: bond / ambient / proactive / typing ---------------- */
@@ -932,6 +954,7 @@ let adminStatus: { supported: boolean; elevated: boolean } = { supported: false,
 function syncMenuUI(): void {
   setActiveLocale(settings.language, resolvedBackendLocale);
   applyDomTranslations();
+  systemMonitor.setEnabled(settings.systemMonitorEnabled !== false);
 
   const btnRestartAdmin = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
   const adminRestartLabel = document.getElementById('admin-restart-label');
@@ -1916,6 +1939,16 @@ async function bootstrap(): Promise<void> {
   await listen<AgentCompanionEvent>('kuro-agent-event', (ev) => {
     agentCompanion.handleEvent(ev.payload);
   });
+
+  // CPU/memory samples from the Rust sampler.
+  await listen<SystemMetrics>('kuro-system-metrics', (ev) => {
+    systemMonitor.handleSample(ev.payload);
+  });
+  try {
+    systemMonitor.handleSample(await invoke<SystemMetrics>('get_system_metrics'));
+  } catch {
+    // Sampler unavailable — capsule stays hidden, pet just behaves normally.
+  }
 
   // Pet-care actions requested from the standalone menu window.
   await listen<string>('kuro-pet-care-action', (ev) => {

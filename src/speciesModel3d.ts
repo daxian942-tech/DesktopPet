@@ -209,6 +209,8 @@ export class IndependentSpecies3D {
   private readonly eyes: PartRef[] = [];
   /** 瞳孔网格引用：用来做呼吸般的缩放，让眼睛一直是"活"的 */
   private readonly pupils: Array<{ node: THREE.Mesh; base: THREE.Vector3; phase: number }> = [];
+  /** 系统负载氛围（CPU→喘/眯眼/趴，内存→肚子鼓），由引擎每 3s 推入。 */
+  private systemVibe = { cpu: 0, mem: 0 };
   private readonly limbs: LimbRef[] = [];
   private readonly customMotions: MotionFn[] = [];
   private readonly expressionGroups = new Map<FaceExpression, ExpressionSet>();
@@ -245,6 +247,13 @@ export class IndependentSpecies3D {
 
   get species(): AnimalSpecies {
     return this.currentSpecies;
+  }
+
+  public setSystemVibe(v: { cpu: number; mem: number }): void {
+    this.systemVibe = {
+      cpu: Math.max(0, Math.min(1, v.cpu || 0)),
+      mem: Math.max(0, Math.min(1, v.mem || 0)),
+    };
   }
 
   setSkin(skin: CatSkinConfig): void {
@@ -487,6 +496,24 @@ export class IndependentSpecies3D {
 
     // 身体 / 头在打字时保持静止（和猫一样）。常驻呼吸、眨眼、摆耳、摇尾
     // 仍在上面的通用循环里缓慢进行，但不再随每次敲击抖动。
+
+    // 系统负载氛围：叠加在每帧基准值之上（上面的循环每帧都会 copy 回基准，不会累积）
+    const v = this.systemVibe;
+    if (v.cpu < 0.01 && v.mem < 0.01) return;
+    if (this.body) {
+      this.body.node.scale.x *= 1 + v.mem * 0.14;
+      this.body.node.scale.z *= 1 + v.mem * 0.14;
+      this.body.node.scale.y *= 1 - v.cpu * 0.13;
+      // 高负载喘气：整体轻微上下起伏，叠加在呼吸之上
+      this.body.node.position.y += Math.sin(time * 9) * v.cpu * 0.025;
+    }
+    if (this.head) {
+      this.head.node.rotation.x += v.cpu * 0.13;
+      this.head.node.position.y -= v.cpu * 0.035;
+    }
+    for (const eye of this.eyes) {
+      eye.node.scale.y *= 1 - v.cpu * 0.55;
+    }
   }
 
   private createPalette(skin: CatSkinConfig): Palette {

@@ -32426,6 +32426,8 @@ void main() {
     eyes = [];
     /** 瞳孔网格引用：用来做呼吸般的缩放，让眼睛一直是"活"的 */
     pupils = [];
+    /** 系统负载氛围（CPU→喘/眯眼/趴，内存→肚子鼓），由引擎每 3s 推入。 */
+    systemVibe = { cpu: 0, mem: 0 };
     limbs = [];
     customMotions = [];
     expressionGroups = /* @__PURE__ */ new Map();
@@ -32454,6 +32456,12 @@ void main() {
     }
     get species() {
       return this.currentSpecies;
+    }
+    setSystemVibe(v) {
+      this.systemVibe = {
+        cpu: Math.max(0, Math.min(1, v.cpu || 0)),
+        mem: Math.max(0, Math.min(1, v.mem || 0))
+      };
     }
     setSkin(skin) {
       const species = resolveSpecies(skin.species);
@@ -32622,6 +32630,21 @@ void main() {
           limb.paw.position.y = limb.pawBaseY - 0.032 * tap;
           limb.paw.scale.set(1 + 0.03 * tap, 1 - 0.07 * tap, 1 + 0.02 * tap);
         }
+      }
+      const v = this.systemVibe;
+      if (v.cpu < 0.01 && v.mem < 0.01) return;
+      if (this.body) {
+        this.body.node.scale.x *= 1 + v.mem * 0.14;
+        this.body.node.scale.z *= 1 + v.mem * 0.14;
+        this.body.node.scale.y *= 1 - v.cpu * 0.13;
+        this.body.node.position.y += Math.sin(time * 9) * v.cpu * 0.025;
+      }
+      if (this.head) {
+        this.head.node.rotation.x += v.cpu * 0.13;
+        this.head.node.position.y -= v.cpu * 0.035;
+      }
+      for (const eye of this.eyes) {
+        eye.node.scale.y *= 1 - v.cpu * 0.55;
       }
     }
     createPalette(skin) {
@@ -39263,6 +39286,8 @@ void main() {
     petting = false;
     careMood = "idle";
     careMoodUntil = -100;
+    /** 系统负载氛围：CPU 高→喘/眯眼/趴，内存高→肚子鼓。由 SystemMonitor 每 3s 推入。 */
+    systemVibe = { cpu: 0, mem: 0 };
     /** 照顾场景道具（碗 / 水碗 / 球 / 洗澡水），挂在 scene 上，猫和非猫共用。 */
     careScene;
     /** 猫 / 12 只动物共用的跳跃状态机，2D 引擎也有一个同样的实例 */
@@ -41030,6 +41055,14 @@ void main() {
     previewJump(kind, amt = 1) {
       this.jump.preview(kind, amt);
     }
+    /** System load ambience. Values are already smoothed by SystemMonitor. */
+    setSystemVibe(v) {
+      this.systemVibe = {
+        cpu: Math.max(0, Math.min(1, v.cpu || 0)),
+        mem: Math.max(0, Math.min(1, v.mem || 0))
+      };
+      this.speciesModels.setSystemVibe(this.systemVibe);
+    }
     /** Kick off a short care-feedback expression on the independent species. */
     triggerCareMood(mood, durationSec = 1.8) {
       this.careMood = mood;
@@ -42138,11 +42171,13 @@ void main() {
         targetShift = Math.sin(this.kneadPhase) * 0.06 * this.kneadAmt;
       }
       const targetHunch = scruff > 0.1 ? -0.04 * scruff : peekWanted ? 0 : typingActive ? 0.09 + 0.08 * this.excite : curious * 0.07 + this.stretchAmt * 0.16 + this.kneadAmt * 0.06 + (petActive ? -0.05 : 0);
-      const targetSquash = (this.sleepAmt * 0.2 + (petActive ? 0.06 : 0) + this.dozeNod * 0.07 - curious * 0.04 - this.yawnAmt * 0.06 - this.stretchAmt * 0.12 - scruff * 0.07) * peekCalm + (petActive ? 0.025 * peek : 0) + Math.sin(t * 2) * 0.014;
+      const targetSquash = (this.sleepAmt * 0.2 + (petActive ? 0.06 : 0) + this.dozeNod * 0.07 - curious * 0.04 - this.yawnAmt * 0.06 - this.stretchAmt * 0.12 - scruff * 0.07) * peekCalm + (petActive ? 0.025 * peek : 0) + Math.sin(t * (2 + this.systemVibe.cpu * 3.2)) * 0.014;
       this.bend.x = this.sShift.step(targetShift * peekCalm, dt) * peekCalm;
       this.bend.z = this.sHunch.step(targetHunch * peekCalm, dt) * peekCalm;
       this.bend.squash = this.sSquash.step(targetSquash, dt);
       this.bend.bellySwell = (this.sleepAmt * 0.095 + (typingActive ? 0.035 : 0) - scruff * 0.16 - this.stretchAmt * 0.05) * peekCalm;
+      this.bend.squash += this.systemVibe.cpu * 0.055;
+      this.bend.bellySwell += this.systemVibe.mem * 0.045;
       const baseRotZ = clamp2(scruff * this.scruffSwing * 0.21, -0.38, 0.38);
       const baseRootX = this.homePos.x + Math.sin(baseRotZ) * 1.32;
       const baseRootY = this.homePos.y + scruff * 0.08 + (1 - Math.cos(baseRotZ)) * 0.55;
@@ -42176,6 +42211,7 @@ void main() {
       this.catRoot.position.y += liftWorld - crouchWorld;
       this.catRoot.rotation.z += jumpPose.tilt;
       this.catRoot.scale.set(0.9 * jumpPose.squashX, 0.9 * jumpPose.squashY, 0.9);
+      this.catRoot.scale.y *= 1 - this.systemVibe.cpu * 0.05;
       this.catShadow.position.y = 3e-3 - liftWorld + crouchWorld;
       this.catShadow.scale.setScalar(jumpPose.shadowScale);
       this.catShadow.material.opacity = 0.78 * jumpPose.shadowAlpha;
@@ -42293,6 +42329,9 @@ void main() {
         this.lickTongueMesh.visible = true;
         const ls = 0.4 + 0.65 * Math.min(1, this.groomLickAmt);
         this.lickTongueMesh.scale.set(0.88 * ls, 1.08 * ls, 1);
+      } else if (this.systemVibe.cpu > 0.58) {
+        this.lickTongueMesh.visible = true;
+        this.lickTongueMesh.scale.set(0.88, 1.08 * (0.55 + this.systemVibe.cpu * 0.55), 1);
       } else {
         this.lickTongueMesh.visible = false;
       }
@@ -42385,7 +42424,7 @@ void main() {
         e.happyArc.visible = isHappyArc;
         e.squintSlit.visible = isPetSquint;
         if (showOpenEye) {
-          const lidClose = Math.max(blinkClose * 0.8, dozeClose * 0.86);
+          const lidClose = Math.max(blinkClose * 0.8, dozeClose * 0.86, this.systemVibe.cpu * 0.42);
           const eScale = this.currentContour.eyeScale;
           const eAspect = this.currentContour.eyeAspect;
           const irisRx = 0.156 * eScale * (1 + curious * 0.06 + scruff * 0.09);

@@ -296,6 +296,8 @@ export class KuroCatEngine {
   // Care-system feedback (feed / drink / play / bath) for the independent species renderer.
   public careMood: PetMood = 'idle';
   private careMoodUntil = 0;
+  /** 系统负载氛围（CPU→喘/眯眼，内存→肚子鼓），由 SystemMonitor 推入。 */
+  private systemVibe = { cpu: 0, mem: 0 };
   public keyboardLayout: KeyboardLayoutId = '65';
   public keyboardOrientation: KeyboardOrientation = 'cat';
   public tailKeyMode: TailKeyMode = 'smart';
@@ -991,6 +993,14 @@ export class KuroCatEngine {
   /** 预览 / 无头截图定格：charge | air | land */
   public previewJump(kind: 'charge' | 'air' | 'land', amt = 1): void {
     this.jump.preview(kind, amt);
+  }
+
+  /** System load ambience. Values are already smoothed by SystemMonitor. */
+  public setSystemVibe(v: { cpu: number; mem: number }): void {
+    this.systemVibe = {
+      cpu: Math.max(0, Math.min(1, v.cpu || 0)),
+      mem: Math.max(0, Math.min(1, v.mem || 0)),
+    };
   }
 
   /** Kick off a short care-feedback animation on the independent species renderer. */
@@ -2794,7 +2804,7 @@ export class KuroCatEngine {
     if (this.sleepAmount < 0.002 && !wantSleep) this.sleepAmount = 0;
 
     // Phase-integrated breath & tail drift oscillators: varying frequency smoothly NEVER chirps or jitters after long uptime!
-    const breathFreq = 2.1 - this.sleepAmount * 0.95;
+    const breathFreq = 2.1 - this.sleepAmount * 0.95 + this.systemVibe.cpu * 2.8;
     this.breathPhase = (this.breathPhase + dt * breathFreq) % (Math.PI * 2);
     const tailDriftFreq = 0.9 + this.typingEnergy * 1.4;
     this.tailDriftPhase = (this.tailDriftPhase + dt * tailDriftFreq) % (Math.PI * 2);
@@ -4314,7 +4324,7 @@ export class KuroCatEngine {
     const leftPts: Vec2[] = [];
     const rightPts: Vec2[] = [];
     const scruffSlim = Math.min(1, this.scruffAmount) * 0.14;
-    const bellySwell = 1 + this.typingHunch * 0.04 + this.sleepAmount * 0.085 - scruffSlim;
+    const bellySwell = 1 + this.typingHunch * 0.04 + this.sleepAmount * 0.085 + this.systemVibe.mem * 0.07 - scruffSlim;
     const headCenter = this.spinePoint(0.24, breath);
     const hcx = headCenter.x + purrShift;
     const hcy = headCenter.y;
@@ -4954,6 +4964,7 @@ export class KuroCatEngine {
     const closedness = Math.max(
       blinkVal,
       this.squintAmount * 0.85,
+      this.systemVibe.cpu * 0.5,
       this.privacyClose,
       this.sleepAmount,
       this.dozeLidClose,
@@ -6173,7 +6184,7 @@ export class KuroCatEngine {
     const leftPts: Vec2[] = [];
     const rightPts: Vec2[] = [];
     const scruffSlim = Math.min(1, this.scruffAmount) * 0.14;
-    const bellySwell = 1 + this.typingHunch * 0.04 + this.sleepAmount * 0.085 - scruffSlim;
+    const bellySwell = 1 + this.typingHunch * 0.04 + this.sleepAmount * 0.085 + this.systemVibe.mem * 0.07 - scruffSlim;
     const headCenter = this.spinePoint(0.24, breath);
     const hcx = headCenter.x + purrShift;
     const hcy = headCenter.y;
@@ -6901,6 +6912,7 @@ export class KuroCatEngine {
     const closedness = Math.max(
       blinkVal,
       this.squintAmount * 0.85,
+      this.systemVibe.cpu * 0.5,
       this.privacyClose,
       this.sleepAmount,
       this.dozeLidClose,

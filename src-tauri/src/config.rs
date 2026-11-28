@@ -273,6 +273,19 @@ pub struct AppSettings {
     pub companion_proactive: bool,
     #[serde(default)]
     pub companion_typing_semantics: bool,
+    // System monitor (CPU + memory). Default on; no temperature on Windows.
+    #[serde(default = "default_system_monitor_enabled")]
+    pub system_monitor_enabled: bool,
+    #[serde(default = "default_system_monitor_interval")]
+    pub system_monitor_interval: u16,
+}
+
+fn default_system_monitor_enabled() -> bool {
+    true
+}
+
+fn default_system_monitor_interval() -> u16 {
+    3
 }
 
 impl Default for AppSettings {
@@ -316,6 +329,8 @@ impl Default for AppSettings {
             companion_ambient: default_companion_on(),
             companion_proactive: false,
             companion_typing_semantics: false,
+            system_monitor_enabled: true,
+            system_monitor_interval: 3,
         }
     }
 }
