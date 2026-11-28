@@ -31,14 +31,13 @@ export interface SystemMonitorHooks {
 const WARN_CPU = 90;
 const WARN_MEM = 92;
 const WARN_COOLDOWN_MS = 60_000;
-const ARC_CIRCUMFERENCE = 2 * Math.PI * 14;
 
 export interface SystemMonitorDom {
   root: HTMLElement | null;
   cpuNum?: HTMLElement | null;
   memNum?: HTMLElement | null;
-  cpuArc?: SVGCircleElement | null;
-  memArc?: SVGCircleElement | null;
+  cpuBar?: HTMLElement | null;
+  memBar?: HTMLElement | null;
 }
 
 export class SystemMonitor {
@@ -58,8 +57,8 @@ export class SystemMonitor {
         root,
         cpuNum: root?.querySelector<HTMLElement>('[data-sys-cpu-num]'),
         memNum: root?.querySelector<HTMLElement>('[data-sys-mem-num]'),
-        cpuArc: root?.querySelector<SVGCircleElement>('[data-sys-arc-cpu]'),
-        memArc: root?.querySelector<SVGCircleElement>('[data-sys-arc-mem]'),
+        cpuBar: root?.querySelector<HTMLElement>('[data-sys-bar-cpu]'),
+        memBar: root?.querySelector<HTMLElement>('[data-sys-bar-mem]'),
       };
     }
     this.hooks = hooks;
@@ -108,12 +107,8 @@ export class SystemMonitor {
     const mem = Math.round(m.memPct);
     if (this.dom.cpuNum) this.dom.cpuNum.textContent = `${cpu}%`;
     if (this.dom.memNum) this.dom.memNum.textContent = `${mem}%`;
-    if (this.dom.cpuArc) {
-      this.dom.cpuArc.style.strokeDashoffset = String(ARC_CIRCUMFERENCE * (1 - m.cpu / 100));
-    }
-    if (this.dom.memArc) {
-      this.dom.memArc.style.strokeDashoffset = String(ARC_CIRCUMFERENCE * (1 - m.memPct / 100));
-    }
+    if (this.dom.cpuBar) this.dom.cpuBar.style.height = `${m.cpu}%`;
+    if (this.dom.memBar) this.dom.memBar.style.height = `${m.memPct}%`;
     el.classList.toggle('is-hot', m.cpu >= WARN_CPU || m.memPct >= WARN_MEM);
     el.classList.remove('hidden');
   }

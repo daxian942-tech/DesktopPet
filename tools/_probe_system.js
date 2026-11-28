@@ -4,7 +4,6 @@
   var WARN_CPU = 90;
   var WARN_MEM = 92;
   var WARN_COOLDOWN_MS = 6e4;
-  var ARC_CIRCUMFERENCE = 2 * Math.PI * 14;
   var SystemMonitor = class {
     dom;
     hooks;
@@ -21,8 +20,8 @@
           root: root2,
           cpuNum: root2?.querySelector("[data-sys-cpu-num]"),
           memNum: root2?.querySelector("[data-sys-mem-num]"),
-          cpuArc: root2?.querySelector("[data-sys-arc-cpu]"),
-          memArc: root2?.querySelector("[data-sys-arc-mem]")
+          cpuBar: root2?.querySelector("[data-sys-bar-cpu]"),
+          memBar: root2?.querySelector("[data-sys-bar-mem]")
         };
       }
       this.hooks = hooks;
@@ -62,12 +61,8 @@
       const mem = Math.round(m2.memPct);
       if (this.dom.cpuNum) this.dom.cpuNum.textContent = `${cpu}%`;
       if (this.dom.memNum) this.dom.memNum.textContent = `${mem}%`;
-      if (this.dom.cpuArc) {
-        this.dom.cpuArc.style.strokeDashoffset = String(ARC_CIRCUMFERENCE * (1 - m2.cpu / 100));
-      }
-      if (this.dom.memArc) {
-        this.dom.memArc.style.strokeDashoffset = String(ARC_CIRCUMFERENCE * (1 - m2.memPct / 100));
-      }
+      if (this.dom.cpuBar) this.dom.cpuBar.style.height = `${m2.cpu}%`;
+      if (this.dom.memBar) this.dom.memBar.style.height = `${m2.memPct}%`;
       el.classList.toggle("is-hot", m2.cpu >= WARN_CPU || m2.memPct >= WARN_MEM);
       el.classList.remove("hidden");
     }
@@ -76,9 +71,9 @@
       if (now - this.lastWarnAt < WARN_COOLDOWN_MS) return;
       let text = "";
       if (m2.cpu >= WARN_CPU) {
-        text = m2.cpu >= 97 ? "CPU \u5FEB\u70B8\u4E86\uFF0C\u6211\u5FEB\u8DD1\u4E0D\u52A8\u5566\uFF01" : "CPU \u597D\u70EB\uFF0C\u6211\u5598\u4E0D\u4E0A\u6C14\u2026";
+        text = m2.cpu >= 97 ? "CPU \u7206\u5566\uFF0C\u8DD1\u4E0D\u52A8\uFF01" : "CPU \u597D\u70EB\uFF0C\u5598\u4E0D\u8FC7\u6C14\uFF5E";
       } else if (m2.memPct >= WARN_MEM) {
-        text = "\u5185\u5B58\u5403\u6491\u4E86\uFF0C\u809A\u5B50\u597D\u80C0\uFF01";
+        text = "\u5185\u5B58\u5403\u6491\u4E86\uFF01";
       }
       if (!text) return;
       this.lastWarnAt = now;
@@ -96,9 +91,9 @@
     <span class="sys-sep">\xB7</span>
     <span class="sys-mem-num" data-sys-mem-num>0%</span>
   </div>
-  <div class="sys-gauges" data-sys-gauges>
-    <svg viewBox="0 0 36 36"><circle data-sys-arc-cpu cx="18" cy="18" r="14"></circle></svg>
-    <svg viewBox="0 0 36 36"><circle data-sys-arc-mem cx="18" cy="18" r="14"></circle></svg>
+  <div class="sys-bars" data-sys-bars>
+    <div class="sys-bar-track"><div class="sys-bar" data-sys-bar-cpu></div></div>
+    <div class="sys-bar-track"><div class="sys-bar" data-sys-bar-mem></div></div>
   </div>
 `;
   document.body.appendChild(root);
@@ -110,8 +105,8 @@
     bodyHasSysmon: document.body.classList.contains("has-sysmon"),
     cpuNum: root.querySelector("[data-sys-cpu-num]")?.textContent,
     memNum: root.querySelector("[data-sys-mem-num]")?.textContent,
-    cpuArc: root.querySelector("[data-sys-arc-cpu]").style.strokeDashoffset,
-    memArc: root.querySelector("[data-sys-arc-mem]").style.strokeDashoffset,
+    cpuBar: root.querySelector("[data-sys-bar-cpu]").style.height,
+    memBar: root.querySelector("[data-sys-bar-mem]").style.height,
     hot: root.classList.contains("is-hot"),
     warns: warns.slice()
   });

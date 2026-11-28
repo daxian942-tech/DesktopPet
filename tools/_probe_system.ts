@@ -9,9 +9,9 @@ root.innerHTML = `
     <span class="sys-sep">·</span>
     <span class="sys-mem-num" data-sys-mem-num>0%</span>
   </div>
-  <div class="sys-gauges" data-sys-gauges>
-    <svg viewBox="0 0 36 36"><circle data-sys-arc-cpu cx="18" cy="18" r="14"></circle></svg>
-    <svg viewBox="0 0 36 36"><circle data-sys-arc-mem cx="18" cy="18" r="14"></circle></svg>
+  <div class="sys-bars" data-sys-bars>
+    <div class="sys-bar-track"><div class="sys-bar" data-sys-bar-cpu></div></div>
+    <div class="sys-bar-track"><div class="sys-bar" data-sys-bar-mem></div></div>
   </div>
 `;
 document.body.appendChild(root);
@@ -24,8 +24,8 @@ const read = () => ({
   bodyHasSysmon: document.body.classList.contains('has-sysmon'),
   cpuNum: root.querySelector('[data-sys-cpu-num]')?.textContent,
   memNum: root.querySelector('[data-sys-mem-num]')?.textContent,
-  cpuArc: (root.querySelector('[data-sys-arc-cpu]') as HTMLElement).style.strokeDashoffset,
-  memArc: (root.querySelector('[data-sys-arc-mem]') as HTMLElement).style.strokeDashoffset,
+  cpuBar: (root.querySelector('[data-sys-bar-cpu]') as HTMLElement).style.height,
+  memBar: (root.querySelector('[data-sys-bar-mem]') as HTMLElement).style.height,
   hot: root.classList.contains('is-hot'),
   warns: warns.slice(),
 });
