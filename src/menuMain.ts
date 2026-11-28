@@ -68,6 +68,7 @@ interface AppSettings {
   companionTypingSemantics?: boolean;
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
+  systemChartVisible?: boolean;
 }
 
 interface UpdateInfo {

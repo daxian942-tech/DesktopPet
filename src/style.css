@@ -2073,6 +2073,12 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   gap: 4px;
   margin-top: 3px;
 }
+.sys-capsule.hide-chart {
+  padding-bottom: 2px;
+}
+.sys-capsule.hide-chart .sys-bars {
+  display: none;
+}
 .sys-bar-track {
   width: 26px;
   height: 22px;

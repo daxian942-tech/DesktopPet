@@ -89,6 +89,7 @@ interface AppSettings {
   companionTypingSemantics?: boolean;
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
+  systemChartVisible?: boolean;
 }
 
 type InputEvent =
@@ -204,6 +205,7 @@ let settings: AppSettings = {
   companionTypingSemantics: false,
   systemMonitorEnabled: true,
   systemMonitorInterval: 3,
+  systemChartVisible: true,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -395,6 +397,34 @@ function renderCareQuickbar(state: PetCareState): void {
   });
 }
 
+/** Keep the head-bar chart button in sync with the persisted chart flag. */
+function syncSysChartButtonUI(): void {
+  const btn = careQuickbarEl?.querySelector<HTMLButtonElement>('[data-care-action="toggle-sys-chart"]');
+  if (!btn) return;
+  const monitorOn = settings.systemMonitorEnabled !== false;
+  const chartOn = settings.systemChartVisible !== false;
+  btn.classList.toggle('hidden', !monitorOn);
+  btn.setAttribute('aria-pressed', String(chartOn));
+  const label = chartOn ? '收起' : '图表';
+  const hint = chartOn ? '隐藏系统图表' : '显示系统图表';
+  const labelEl = btn.querySelector<HTMLElement>('[data-chart-label]');
+  if (labelEl) labelEl.textContent = label;
+  btn.title = hint;
+  btn.setAttribute('aria-label', hint);
+}
+
+/** Tap the head-bar chart switch: hide bars only, keep numbers and pet vibe. */
+function toggleSystemChart(): void {
+  const next = settings.systemChartVisible === false;
+  void applySettingsPatch({ systemChartVisible: next });
+  agentCompanion.handleEvent({
+    kind: 'bubble',
+    source: 'system-monitor',
+    text: next ? '图表展开啦～' : '图表收起来啦～',
+    ttlMs: 1800,
+  });
+}
+
 /** Adapt the quick bar to tiny pet windows before measuring/positioning it. */
 function updateCareQuickbarLayout(): void {
   if (!careQuickbarEl) return;
@@ -510,7 +540,11 @@ careQuickbarEl?.addEventListener('click', (e) => {
   if (!btn) return;
   e.stopPropagation();
   const action = btn.dataset.careAction ?? '';
-  if (isPetCareAction(action)) performPetCareAction(action);
+  if (action === 'toggle-sys-chart') {
+    toggleSystemChart();
+  } else if (isPetCareAction(action)) {
+    performPetCareAction(action);
+  }
   // keep the bar open after a tap so users can chain actions, but restart the timer
   scheduleCareQuickbarAutoHide();
 });
@@ -957,6 +991,8 @@ function syncMenuUI(): void {
   setActiveLocale(settings.language, resolvedBackendLocale);
   applyDomTranslations();
   systemMonitor.setEnabled(settings.systemMonitorEnabled !== false);
+  systemMonitor.setChartVisible(settings.systemChartVisible !== false);
+  syncSysChartButtonUI();
 
   const btnRestartAdmin = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
   const adminRestartLabel = document.getElementById('admin-restart-label');

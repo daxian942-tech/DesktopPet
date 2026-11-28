@@ -44,6 +44,7 @@ export class SystemMonitor {
   private dom: SystemMonitorDom;
   private hooks: SystemMonitorHooks;
   private enabled = true;
+  private chartVisible = true;
   private latest: SystemMetrics = { cpu: 0, memUsed: 0, memTotal: 0, memPct: 0, petRss: 0 };
   private vibe: SystemVibe = { cpu: 0, mem: 0 };
   private lastWarnAt = 0;
@@ -69,6 +70,21 @@ export class SystemMonitor {
     this.dom.root?.classList.toggle('hidden', !enabled);
     document.body.classList.toggle('has-sysmon', enabled);
     if (!enabled) this.dom.root?.classList.remove('is-hot');
+    this.applyChartVisibility();
+  }
+
+  /** Head-bar switch: hide only the two bars, keep the CPU/memory numbers. */
+  setChartVisible(visible: boolean): void {
+    this.chartVisible = Boolean(visible);
+    this.applyChartVisibility();
+  }
+
+  getChartVisible(): boolean {
+    return this.chartVisible;
+  }
+
+  private applyChartVisibility(): void {
+    this.dom.root?.classList.toggle('hide-chart', !this.chartVisible);
   }
 
   getLatest(): SystemMetrics {
