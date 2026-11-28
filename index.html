@@ -9,7 +9,30 @@
     <canvas id="pet-canvas"></canvas>
     <canvas id="pet-canvas-3d" class="hidden"></canvas>
     <div id="agent-bubble" class="agent-bubble hidden" role="status" aria-live="polite"></div>
-    <div id="sys-capsule" class="sys-capsule hidden" role="status" aria-live="off" title="CPU 与内存占用"></div>
+    <div id="sys-capsule" class="sys-capsule hidden" role="status" aria-live="off" title="CPU 与内存占用">
+      <div class="sys-row">
+        <span class="sys-ttl">系统</span>
+        <span class="sys-cpu-num" data-sys-cpu-num>0%</span>
+        <span class="sys-sep">·</span>
+        <span class="sys-mem-num" data-sys-mem-num>0%</span>
+      </div>
+      <div class="sys-gauges" data-sys-gauges>
+        <div class="sys-gauge">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <circle class="sys-track" cx="18" cy="18" r="14"></circle>
+            <circle class="sys-arc sys-arc-cpu" data-sys-arc-cpu cx="18" cy="18" r="14"></circle>
+          </svg>
+          <span class="sys-glabel">CPU</span>
+        </div>
+        <div class="sys-gauge">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <circle class="sys-track" cx="18" cy="18" r="14"></circle>
+            <circle class="sys-arc sys-arc-mem" data-sys-arc-mem cx="18" cy="18" r="14"></circle>
+          </svg>
+          <span class="sys-glabel">内存</span>
+        </div>
+      </div>
+    </div>
 
     <!-- 提醒到点：桌宠跑到屏幕中央后弹出的大字提醒 -->
     <div id="reminder-alert" class="reminder-alert hidden" role="alert" aria-live="assertive">

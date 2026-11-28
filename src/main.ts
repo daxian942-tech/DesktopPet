@@ -276,6 +276,8 @@ const systemMonitor = new SystemMonitor(sysCapsuleEl, {
     });
   },
 });
+// 初始就同步 body.has-sysmon，让气泡从第一帧起就给正上方监控条让位。
+systemMonitor.setEnabled(true);
 
 /* ---------------- Companion features: bond / ambient / proactive / typing ---------------- */
 /** Rolling buffer of recently typed characters for opt-in semantics. */

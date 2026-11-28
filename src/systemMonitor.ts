@@ -31,24 +31,45 @@ export interface SystemMonitorHooks {
 const WARN_CPU = 90;
 const WARN_MEM = 92;
 const WARN_COOLDOWN_MS = 60_000;
+const ARC_CIRCUMFERENCE = 2 * Math.PI * 14;
+
+export interface SystemMonitorDom {
+  root: HTMLElement | null;
+  cpuNum?: HTMLElement | null;
+  memNum?: HTMLElement | null;
+  cpuArc?: SVGCircleElement | null;
+  memArc?: SVGCircleElement | null;
+}
 
 export class SystemMonitor {
-  private capsule: HTMLElement | null = null;
+  private dom: SystemMonitorDom;
   private hooks: SystemMonitorHooks;
   private enabled = true;
   private latest: SystemMetrics = { cpu: 0, memUsed: 0, memTotal: 0, memPct: 0, petRss: 0 };
   private vibe: SystemVibe = { cpu: 0, mem: 0 };
   private lastWarnAt = 0;
 
-  constructor(capsule: HTMLElement | null, hooks: SystemMonitorHooks = {}) {
-    this.capsule = capsule;
+  constructor(dom: SystemMonitorDom | HTMLElement | null, hooks: SystemMonitorHooks = {}) {
+    if (dom && 'root' in dom) {
+      this.dom = dom as SystemMonitorDom;
+    } else {
+      const root = (dom ?? null) as HTMLElement | null;
+      this.dom = {
+        root,
+        cpuNum: root?.querySelector<HTMLElement>('[data-sys-cpu-num]'),
+        memNum: root?.querySelector<HTMLElement>('[data-sys-mem-num]'),
+        cpuArc: root?.querySelector<SVGCircleElement>('[data-sys-arc-cpu]'),
+        memArc: root?.querySelector<SVGCircleElement>('[data-sys-arc-mem]'),
+      };
+    }
     this.hooks = hooks;
   }
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    this.capsule?.classList.toggle('hidden', !enabled);
-    if (!enabled) this.capsule?.classList.remove('is-hot');
+    this.dom.root?.classList.toggle('hidden', !enabled);
+    document.body.classList.toggle('has-sysmon', enabled);
+    if (!enabled) this.dom.root?.classList.remove('is-hot');
   }
 
   getLatest(): SystemMetrics {
@@ -81,9 +102,18 @@ export class SystemMonitor {
   }
 
   private render(m: SystemMetrics): void {
-    const el = this.capsule;
+    const el = this.dom.root;
     if (!el) return;
-    el.textContent = `CPU ${Math.round(m.cpu)}% · 内存 ${Math.round(m.memPct)}%`;
+    const cpu = Math.round(m.cpu);
+    const mem = Math.round(m.memPct);
+    if (this.dom.cpuNum) this.dom.cpuNum.textContent = `${cpu}%`;
+    if (this.dom.memNum) this.dom.memNum.textContent = `${mem}%`;
+    if (this.dom.cpuArc) {
+      this.dom.cpuArc.style.strokeDashoffset = String(ARC_CIRCUMFERENCE * (1 - m.cpu / 100));
+    }
+    if (this.dom.memArc) {
+      this.dom.memArc.style.strokeDashoffset = String(ARC_CIRCUMFERENCE * (1 - m.memPct / 100));
+    }
     el.classList.toggle('is-hot', m.cpu >= WARN_CPU || m.memPct >= WARN_MEM);
     el.classList.remove('hidden');
   }
@@ -93,9 +123,9 @@ export class SystemMonitor {
     if (now - this.lastWarnAt < WARN_COOLDOWN_MS) return;
     let text = '';
     if (m.cpu >= WARN_CPU) {
-      text = m.cpu >= 97 ? 'CPU 快炸了，我快跑不动啦！' : 'CPU 好烫，我喘不上气…';
+      text = m.cpu >= 97 ? 'CPU 爆啦，跑不动！' : 'CPU 好烫，喘不过气～';
     } else if (m.memPct >= WARN_MEM) {
-      text = '内存吃撑了，肚子好胀！';
+      text = '内存吃撑了！';
     }
     if (!text) return;
     this.lastWarnAt = now;
