@@ -1,0 +1,92 @@
+"""系统监控（TrafficMonitor 风格网速）验收拼图。
+
+用无头 Chrome 从真实 SystemMonitor 驱动的预览页截 5 种状态，拼成一张验收图。
+
+用法：
+    python _shot_sysmon.py
+输出：
+    交付产物/系统监控-网速验收.png
+"""
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+import subprocess
+
+root = Path(r"C:/Users/23248/WorkBuddy/spaces/2026_11_27_10-33-55/KuroCat")
+try:
+    FONT = ImageFont.truetype(r"C:/Windows/Fonts/msyh.ttc", 18)
+    FONT_SM = ImageFont.truetype(r"C:/Windows/Fonts/msyh.ttc", 15)
+    FONT_NOTE = ImageFont.truetype(r"C:/Windows/Fonts/msyh.ttc", 16)
+except Exception:
+    FONT = FONT_SM = FONT_NOTE = ImageFont.load_default()
+
+out = root / "_sysmon_shots"
+out.mkdir(exist_ok=True)
+chrome = r"C:/Program Files/Google/Chrome/Application/chrome.exe"
+page = (root / "tools/sysmon-preview.html").as_uri()
+
+STATES = [
+    ("idle", "?state=idle", (480, 300), "空闲 · 小流量"),
+    ("busy", "?state=busy", (480, 300), "下载中 · 8.2M/s"),
+    ("hot", "?state=hot", (480, 300), "高负载 + 高速"),
+    ("chart_off", "?state=busy&chart=off", (480, 300), "图表收起 · 只留百分比"),
+    ("micro", "?state=busy&micro=1", (480, 300), "小窗口模拟 · 只留百分比"),
+]
+
+
+def shot(query, dest, size):
+    cmd = [
+        chrome, "--headless=new", "--disable-gpu-sandbox",
+        f"--window-size={size[0]},{size[1]}",
+        "--screenshot=" + str(dest),
+        "--virtual-time-budget=3500",
+        "--allow-file-access-from-files",
+        page + query,
+    ]
+    subprocess.run(cmd, check=True, capture_output=True)
+
+
+paths = []
+for key, query, size, label in STATES:
+    dest = out / f"sysmon_{key}.png"
+    print(f"[{key}] -> {dest.name}")
+    shot(query, dest, size)
+    paths.append((dest, label))
+
+CW, CH = 480, 300
+LABEL_H = 30
+COLS, ROWS = 3, 2
+W = CW * COLS
+H = 46 + ROWS * (CH + LABEL_H)
+im = Image.new("RGB", (W, H), "#20242b")
+d = ImageDraw.Draw(im)
+d.text((14, 10), "DesktopPet 系统监控验收 — CPU / 内存 / ↓↑ 实时网速 / 会话累计吊牌（监控条 ×2.4 放大展示）", fill="#ffffff", font=FONT)
+
+for i, (p, label) in enumerate(paths):
+    src = Image.open(p).convert("RGB")
+    x = (i % COLS) * CW
+    y = 46 + (i // COLS) * (CH + LABEL_H)
+    im.paste(src, (x, y))
+    d.text((x + 10, y + CH + 5), label, fill="#e8e8e8", font=FONT_SM)
+
+# 最后一格放设计说明
+x = 2 * CW
+y = 46 + (CH + LABEL_H)
+d.rectangle((x + 6, y + 6, x + CW - 6, y + CH - 6), fill="#2b303a", outline="#3d4450", width=1)
+notes = [
+    "TrafficMonitor 风格网速",
+    "",
+    "Rust: sysinfo Networks",
+    "非回环网卡字节增量 / 实际间隔",
+    "→ ↓↑ 实时 B/s + 会话累计",
+    "",
+    "前端: 网速行 + 悬挂吊牌",
+    "吊牌呼吸速度随流量加快",
+    "vibe.net → 2D/3D 猫尾更活跃",
+    "缩到很小时只留百分比",
+]
+for j, line in enumerate(notes):
+    d.text((x + 24, y + 24 + j * 24), line, fill="#c9d2e0", font=FONT_NOTE)
+
+target = root / "交付产物/系统监控-网速验收.png"
+im.save(target)
+print("saved:", target)

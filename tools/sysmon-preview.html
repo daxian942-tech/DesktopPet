@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>系统监控 · 网速验收</title>
+    <link rel="stylesheet" href="../src/style.css" />
+    <style>
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+      body {
+        /* style.css 为透明桌宠窗口设了 transparent !important，验收页强制深色底 */
+        background: radial-gradient(circle at 50% 74%, #343944 0%, #191c22 58%, #111318 100%) !important;
+        font-family: system-ui, "Microsoft YaHei", sans-serif;
+      }
+      /* 验收用：把 10px 的监控条放大 2.4 倍，便于逐字检查 */
+      #sys-capsule {
+        transform: translateX(-50%) scale(2.4);
+        transform-origin: top center;
+      }
+      /* 小窗口模拟：与 style.css 的 media query 同款规则 */
+      body.force-micro .sys-capsule { min-width: 0; padding: 2px 6px; }
+      body.force-micro .sys-bars,
+      body.force-micro .sys-net-row,
+      body.force-micro .sys-pendant { display: none; }
+      body.force-micro .sys-row { font-size: 10px; }
+      body.force-micro .preview-pet { font-size: 62px; top: 68%; }
+      body.force-micro .preview-caption { display: none; }
+      .preview-pet {
+        position: fixed; left: 50%; top: 64%;
+        transform: translate(-50%, -50%);
+        font-size: 148px; line-height: 1;
+        filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.45));
+      }
+      .preview-caption {
+        position: fixed; left: 50%; bottom: 16px;
+        transform: translateX(-50%);
+        color: #aab2c0; font-size: 12px; font-weight: 600;
+        letter-spacing: 0.3px; white-space: nowrap;
+      }
+      @media (max-width: 209px), (max-height: 119px) {
+        .preview-pet { font-size: 62px; top: 68%; }
+        .preview-caption { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="sys-capsule" class="sys-capsule" role="status" aria-live="off" title="CPU / 内存 / 网速占用">
+      <div class="sys-row">
+        <span class="sys-ttl">系统</span>
+        <span class="sys-cpu-num" data-sys-cpu-num>0%</span>
+        <span class="sys-sep">·</span>
+        <span class="sys-mem-num" data-sys-mem-num>0%</span>
+      </div>
+      <div class="sys-net-row" data-sys-net-row>
+        <span class="sys-net-down" data-sys-net-down>↓0</span>
+        <span class="sys-net-up" data-sys-net-up>↑0</span>
+      </div>
+      <div class="sys-bars" data-sys-bars>
+        <div class="sys-bar-track">
+          <div class="sys-bar sys-bar-cpu" data-sys-bar-cpu></div>
+        </div>
+        <div class="sys-bar-track">
+          <div class="sys-bar sys-bar-mem" data-sys-bar-mem></div>
+        </div>
+      </div>
+      <div class="sys-pendant" data-sys-pendant>
+        <span class="sys-pendant-down" data-sys-pendant-down>↓ 0 KB</span>
+        <span class="sys-pendant-up" data-sys-pendant-up>↑ 0 KB</span>
+      </div>
+    </div>
+
+    <div class="preview-pet">🐈‍⬛</div>
+    <div class="preview-caption" id="caption"></div>
+    <script src="_sysmon_preview.js"></script>
+  </body>
+</html>

@@ -9,12 +9,16 @@
     <canvas id="pet-canvas"></canvas>
     <canvas id="pet-canvas-3d" class="hidden"></canvas>
     <div id="agent-bubble" class="agent-bubble hidden" role="status" aria-live="polite"></div>
-    <div id="sys-capsule" class="sys-capsule hidden" role="status" aria-live="off" title="CPU 与内存占用">
+    <div id="sys-capsule" class="sys-capsule hidden" role="status" aria-live="off" title="CPU / 内存 / 网速占用">
       <div class="sys-row">
         <span class="sys-ttl">系统</span>
         <span class="sys-cpu-num" data-sys-cpu-num>0%</span>
         <span class="sys-sep">·</span>
         <span class="sys-mem-num" data-sys-mem-num>0%</span>
+      </div>
+      <div class="sys-net-row" data-sys-net-row>
+        <span class="sys-net-down" data-sys-net-down>↓0</span>
+        <span class="sys-net-up" data-sys-net-up>↑0</span>
       </div>
       <div class="sys-bars" data-sys-bars>
         <div class="sys-bar-track">
@@ -23,6 +27,10 @@
         <div class="sys-bar-track">
           <div class="sys-bar sys-bar-mem" data-sys-bar-mem></div>
         </div>
+      </div>
+      <div class="sys-pendant" data-sys-pendant>
+        <span class="sys-pendant-down" data-sys-pendant-down>↓ 0 KB</span>
+        <span class="sys-pendant-up" data-sys-pendant-up>↑ 0 KB</span>
       </div>
     </div>
 

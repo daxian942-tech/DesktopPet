@@ -921,7 +921,7 @@ export class KuroCatEngine3D {
   private careMood: PetMood = 'idle';
   private careMoodUntil = -100;
   /** 系统负载氛围：CPU 高→喘/眯眼/趴，内存高→肚子鼓。由 SystemMonitor 每 3s 推入。 */
-  private systemVibe = { cpu: 0, mem: 0 };
+  private systemVibe = { cpu: 0, mem: 0, net: 0 };
   /** 照顾场景道具（碗 / 水碗 / 球 / 洗澡水），挂在 scene 上，猫和非猫共用。 */
   private careScene!: CareScene3DHandle;
   /** 猫 / 12 只动物共用的跳跃状态机，2D 引擎也有一个同样的实例 */
@@ -2987,11 +2987,13 @@ export class KuroCatEngine3D {
     this.jump.preview(kind, amt);
   }
 
-  /** System load ambience. Values are already smoothed by SystemMonitor. */
-  public setSystemVibe(v: { cpu: number; mem: number }): void {
+  /** System load ambience. Values are already smoothed by SystemMonitor.
+   * `net` is TrafficMonitor-style network activity (0..1). */
+  public setSystemVibe(v: { cpu: number; mem: number; net?: number }): void {
     this.systemVibe = {
       cpu: Math.max(0, Math.min(1, v.cpu || 0)),
       mem: Math.max(0, Math.min(1, v.mem || 0)),
+      net: Math.max(0, Math.min(1, v.net || 0)),
     };
     this.speciesModels.setSystemVibe(this.systemVibe);
   }
@@ -4361,7 +4363,7 @@ export class KuroCatEngine3D {
         scruff * 0.07) *
         peekCalm +
       (petActive ? 0.025 * peek : 0) +
-      Math.sin(t * (2.0 + this.systemVibe.cpu * 3.2)) * 0.014;
+      Math.sin(t * (2.0 + this.systemVibe.cpu * 3.2 + this.systemVibe.net * 2.4)) * 0.014;
 
     // Suppress lateral spine-lean (e.g. mousing -0.24) during sideways ±1.28 rad Edge-Peek so it NEVER
     // rotates into an asymmetric ±29px vertical head shift that strands one paw and buries the other!
@@ -4751,7 +4753,7 @@ export class KuroCatEngine3D {
 
     const swayRate = mix(1.0, 2.5, this.excite) * (1 - 0.75 * this.sleepAmt);
     this.tailPhase += dt * swayRate;
-    const tailSway = (1 - 0.7 * this.sleepAmt) * (1 + 0.42 * curious) + (act && act.kind === 'tail' ? 1.35 * actEnv : 0);
+    const tailSway = ((1 - 0.7 * this.sleepAmt) * (1 + 0.42 * curious) + (act && act.kind === 'tail' ? 1.35 * actEnv : 0)) * (1 + this.systemVibe.net * 0.9);
 
     const attached = this.tmpTailAttached;
     const loose = this.tmpTailLoose;

@@ -210,7 +210,7 @@ export class IndependentSpecies3D {
   /** 瞳孔网格引用：用来做呼吸般的缩放，让眼睛一直是"活"的 */
   private readonly pupils: Array<{ node: THREE.Mesh; base: THREE.Vector3; phase: number }> = [];
   /** 系统负载氛围（CPU→喘/眯眼/趴，内存→肚子鼓），由引擎每 3s 推入。 */
-  private systemVibe = { cpu: 0, mem: 0 };
+  private systemVibe = { cpu: 0, mem: 0, net: 0 };
   private readonly limbs: LimbRef[] = [];
   private readonly customMotions: MotionFn[] = [];
   private readonly expressionGroups = new Map<FaceExpression, ExpressionSet>();
@@ -249,10 +249,11 @@ export class IndependentSpecies3D {
     return this.currentSpecies;
   }
 
-  public setSystemVibe(v: { cpu: number; mem: number }): void {
+  public setSystemVibe(v: { cpu: number; mem: number; net?: number }): void {
     this.systemVibe = {
       cpu: Math.max(0, Math.min(1, v.cpu || 0)),
       mem: Math.max(0, Math.min(1, v.mem || 0)),
+      net: Math.max(0, Math.min(1, v.net || 0)),
     };
   }
 
@@ -499,8 +500,10 @@ export class IndependentSpecies3D {
 
     // 系统负载氛围：叠加在每帧基准值之上（上面的循环每帧都会 copy 回基准，不会累积）
     const v = this.systemVibe;
-    if (v.cpu < 0.01 && v.mem < 0.01) return;
+    if (v.cpu < 0.01 && v.mem < 0.01 && v.net < 0.01) return;
+    // 网速活跃度：轻微左右摇 + 抬头，让 12 只动物在「有流量」时更有精神
     if (this.body) {
+      this.body.node.rotation.z += Math.sin(time * 11) * v.net * 0.035;
       this.body.node.scale.x *= 1 + v.mem * 0.14;
       this.body.node.scale.z *= 1 + v.mem * 0.14;
       this.body.node.scale.y *= 1 - v.cpu * 0.13;
@@ -509,6 +512,7 @@ export class IndependentSpecies3D {
     }
     if (this.head) {
       this.head.node.rotation.x += v.cpu * 0.13;
+      this.head.node.rotation.y += Math.sin(time * 8) * v.net * 0.06;
       this.head.node.position.y -= v.cpu * 0.035;
     }
     for (const eye of this.eyes) {

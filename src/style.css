@@ -2073,10 +2073,68 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   gap: 4px;
   margin-top: 3px;
 }
+/* TrafficMonitor-style live up/down speeds */
+.sys-net-row {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 1px;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sys-net-down { color: #84e6b6; }
+.sys-net-up { color: #ffd08a; }
+/* Session cumulative totals: a small tag dangling under the capsule */
+.sys-pendant {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 6px;
+  display: flex;
+  gap: 8px;
+  padding: 2px 8px 3px;
+  border-radius: 0 0 9px 9px;
+  background: rgba(16, 20, 28, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-top: none;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45), 0 0 12px rgba(126, 227, 176, 0.28);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  --net-pulse-dur: 4.6s;
+  --net-glow: 0;
+  opacity: calc(0.62 + var(--net-glow) * 0.38);
+  animation: sys-net-breathe var(--net-pulse-dur) ease-in-out infinite;
+  pointer-events: none;
+}
+.sys-pendant::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 1px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.38);
+}
+.sys-pendant-down { color: #8fe8bb; }
+.sys-pendant-up { color: #ffd592; }
+@keyframes sys-net-breathe {
+  0%, 100% { filter: brightness(0.88); }
+  50% { filter: brightness(1.2); }
+}
 .sys-capsule.hide-chart {
   padding-bottom: 2px;
 }
-.sys-capsule.hide-chart .sys-bars {
+.sys-capsule.hide-chart .sys-bars,
+.sys-capsule.hide-chart .sys-net-row,
+.sys-capsule.hide-chart .sys-pendant {
   display: none;
 }
 .sys-bar-track {
@@ -2099,10 +2157,10 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
 .sys-bar-mem { background: #5ba3f5; }
 .sys-capsule.is-hot .sys-ttl { color: #ffc0a0; }
 .sys-capsule.is-hot .sys-bar-cpu { background: #ff5a3c; }
-/* 窗口过小：收起柱状图，只留一行数字 */
+/* 窗口过小：收起柱状图 / 网速行 / 吊牌，只留一行数字 */
 @media (max-width: 209px), (max-height: 119px) {
   .sys-capsule { min-width: 0; padding: 2px 6px; }
-  .sys-bars { display: none; }
+  .sys-bars, .sys-net-row, .sys-pendant { display: none; }
   .sys-row { font-size: 10px; }
 }
 /* 气泡下移一层，给正上方监控条让位 */

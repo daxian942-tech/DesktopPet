@@ -297,7 +297,7 @@ export class KuroCatEngine {
   public careMood: PetMood = 'idle';
   private careMoodUntil = 0;
   /** 系统负载氛围（CPU→喘/眯眼，内存→肚子鼓），由 SystemMonitor 推入。 */
-  private systemVibe = { cpu: 0, mem: 0 };
+  private systemVibe = { cpu: 0, mem: 0, net: 0 };
   public keyboardLayout: KeyboardLayoutId = '65';
   public keyboardOrientation: KeyboardOrientation = 'cat';
   public tailKeyMode: TailKeyMode = 'smart';
@@ -995,11 +995,13 @@ export class KuroCatEngine {
     this.jump.preview(kind, amt);
   }
 
-  /** System load ambience. Values are already smoothed by SystemMonitor. */
-  public setSystemVibe(v: { cpu: number; mem: number }): void {
+  /** System load ambience. Values are already smoothed by SystemMonitor.
+   * `net` is TrafficMonitor-style network activity (0..1). */
+  public setSystemVibe(v: { cpu: number; mem: number; net?: number }): void {
     this.systemVibe = {
       cpu: Math.max(0, Math.min(1, v.cpu || 0)),
       mem: Math.max(0, Math.min(1, v.mem || 0)),
+      net: Math.max(0, Math.min(1, v.net || 0)),
     };
   }
 
@@ -2804,9 +2806,9 @@ export class KuroCatEngine {
     if (this.sleepAmount < 0.002 && !wantSleep) this.sleepAmount = 0;
 
     // Phase-integrated breath & tail drift oscillators: varying frequency smoothly NEVER chirps or jitters after long uptime!
-    const breathFreq = 2.1 - this.sleepAmount * 0.95 + this.systemVibe.cpu * 2.8;
+    const breathFreq = 2.1 - this.sleepAmount * 0.95 + this.systemVibe.cpu * 2.8 + this.systemVibe.net * 1.6;
     this.breathPhase = (this.breathPhase + dt * breathFreq) % (Math.PI * 2);
-    const tailDriftFreq = 0.9 + this.typingEnergy * 1.4;
+    const tailDriftFreq = 0.9 + this.typingEnergy * 1.4 + this.systemVibe.net * 2.6;
     this.tailDriftPhase = (this.tailDriftPhase + dt * tailDriftFreq) % (Math.PI * 2);
 
     // Fast pointer speed over last 220ms triggers Curious (laser-pointer big round eyes!)
@@ -3985,7 +3987,7 @@ export class KuroCatEngine {
       this.curiousAmount > 0.05
         ? Math.sin(this.elapsed * 14.5) * 4.2 * Math.min(1, this.curiousAmount)
         : 0;
-    const swayAmp = (1.4 + this.typingEnergy * 2.2) * (1 - this.sleepAmount * 0.85);
+    const swayAmp = (1.4 + this.typingEnergy * 2.2) * (1 - this.sleepAmount * 0.85) * (1 + this.systemVibe.net * 0.85);
     const gentleDrift = Math.sin(this.tailDriftPhase) * swayAmp;
     const hipRight = this.spinePoint(0.84, 0);
 
