@@ -459,6 +459,17 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     accentColor: '#5cc8ff',
     accentSideColor: '#2563eb',
   },
+  {
+    id: 'naiwa',
+    species: 'frog',
+    name: '奶娃',
+    emoji: '🐸',
+    builtin: true,
+    furColor: '#8fbe5a',
+    eyeColorTop: '#1c1c1c',
+    accentColor: '#c7e39a',
+    accentSideColor: '#6f9f45',
+  },
   // ---- Non-cat animals (whiskerLength: 0 hides whiskers) ----
   {
     id: 'shiba',

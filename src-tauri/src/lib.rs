@@ -3,6 +3,7 @@
 mod ambient;
 mod cats;
 mod config;
+mod file_eater;
 mod game_detect;
 mod i18n;
 mod input_hook;
@@ -6142,6 +6143,7 @@ pub fn run() {
             trim_idle_memory,
             system_monitor::get_system_metrics,
             system_monitor::set_system_monitor_enabled,
+            file_eater::recycle_files,
             get_cats,
             get_game_active,
             get_admin_status,

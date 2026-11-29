@@ -11,6 +11,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
+import { fileEaterFx } from './fileEaterFx';
 import { AgentCompanionController, type AgentCompanionEvent } from './agentCompanion';
 import { SystemMonitor, type SystemMetrics, type SystemMonitorStyle } from './systemMonitor';
 import {
@@ -921,7 +922,7 @@ function schedule3dDisposeIf2D(): void {
 }
 
 function shouldWearHeadphonesNow(): boolean {
-  if (settings.catBreed === 'dafeiyu') return false;
+  if (settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa') return false;
   const hm: HeadphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
       ? settings.headphoneMode
@@ -935,6 +936,7 @@ function wants3DNow(): boolean {
   return (
     settings.renderMode !== '2d' &&
     settings.catBreed !== 'dafeiyu' &&
+    settings.catBreed !== 'naiwa' &&
     !tailPickerOpen &&
     !isWin7Ulw &&
     !webgl3dUnavailable
@@ -1237,11 +1239,11 @@ function syncMenuUI(): void {
   });
   const renderModeRowEl = document.getElementById('render-mode-row');
   if (renderModeRowEl) {
-    renderModeRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu');
+    renderModeRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa');
   }
   const collarRowEl = document.getElementById('collar-row');
   if (collarRowEl) {
-    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.catBreed === 'dafeiyu');
+    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa');
   }
 
   const headphoneMode: HeadphoneMode =
@@ -1253,7 +1255,7 @@ function syncMenuUI(): void {
   });
   const headphoneRowEl = document.getElementById('headphone-row');
   if (headphoneRowEl) {
-    headphoneRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu');
+    headphoneRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa');
   }
 
   const headerEl = document.getElementById('menu-header');
@@ -2705,6 +2707,12 @@ async function bootstrap(): Promise<void> {
       case 'pet-bath':
         performPetCareAction('bath');
         break;
+      case 'eat-file': {
+        const input = document.getElementById('eat-file-input') as HTMLInputElement | null;
+        closeContextMenu();
+        input?.click();
+        break;
+      }
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;
@@ -2936,6 +2944,50 @@ async function bootstrap(): Promise<void> {
   } catch {
     // Ignore if command unavailable
   }
+
+  initFileEater();
+}
+
+/** 吞文件玩法：菜单选文件 / 把文件拖到宠物身上，确认后送回收站并播放特效。 */
+function initFileEater(): void {
+  const input = document.getElementById('eat-file-input') as HTMLInputElement | null;
+  input?.addEventListener('change', () => {
+    const paths = Array.from(input.files || []).map((f) => (f as File & { path?: string }).path || '');
+    input.value = '';
+    feedPaths(paths);
+  });
+
+  const win = getCurrentWindow();
+  void win.onDragDropEvent((event) => {
+    if (event.payload.type === 'drop') {
+      feedPaths(event.payload.paths);
+    }
+  }).catch(() => {});
+}
+
+function feedPaths(paths: string[]): void {
+  const valid = paths.filter((p) => p && p.trim());
+  if (valid.length === 0) return;
+  void invoke('set_update_banner_open', { open: true }).catch(() => {});
+  fileEaterFx.requestEat(
+    valid,
+    () => {
+      // 确认后让所有动物联动吃东西的动作；奶娃会由特效状态切换四帧。
+      performPetCareAction('feed');
+      engine3d?.triggerCareMood('eat', 4.2);
+      engine.triggerCareMood('eat', 4.2);
+    },
+    () => {
+      void invoke('set_update_banner_open', { open: false }).catch(() => {});
+    },
+  );
+  // 特效结束/取消后恢复命中区域；轮询等到不再 busy。
+  const restore = window.setInterval(() => {
+    if (!fileEaterFx.isBusy()) {
+      void invoke('set_update_banner_open', { open: false }).catch(() => {});
+      window.clearInterval(restore);
+    }
+  }, 250);
 }
 
 void bootstrap();

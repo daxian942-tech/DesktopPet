@@ -10,6 +10,8 @@ import {
 import { catAudio } from './audio';
 import { resolveCustomSkin, resolveSpecies, defaultMuzzleLength, type CatSkinConfig, type ResolvedSkin } from './catSkins';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
+import { naiwaRenderer } from './naiwaRenderer';
+import { fileEaterFx } from './fileEaterFx';
 import { isIndependentSpecies, renderSpecies2d, type PetMood } from './speciesRenderer2d';
 import { drawCareScene2D } from './careScene';
 import { JumpMotion, type JumpPose } from './jumpMotion';
@@ -21,7 +23,7 @@ export const LOGICAL_H = 440;
 // 角色头顶仍有余量，不会被透明窗口上边缘裁掉。
 const JUMP_LIFT_2D = 74;
 const JUMP_CROUCH_2D = 8;
-export type CatBreed = 'black' | 'ragdoll' | 'dafeiyu';
+export type CatBreed = 'black' | 'ragdoll' | 'dafeiyu' | 'naiwa';
 export type KeyboardOrientation = 'cat' | 'viewer';
 export type TailKeyMode = 'smart' | 'custom' | 'edge' | 'off';
 
@@ -1015,8 +1017,15 @@ export class KuroCatEngine {
     if (breedId !== 'dafeiyu' && this.catBreed === 'dafeiyu') {
       this.dafeiyu.releaseSprites();
     }
+    if (breedId !== 'naiwa' && this.catBreed === 'naiwa') {
+      naiwaRenderer.releaseSprites();
+    }
     if (breedId === 'dafeiyu') {
       this.catBreed = 'dafeiyu';
+      this.customSkin = null;
+      catAudio.setPurrIntensity(0);
+    } else if (breedId === 'naiwa') {
+      this.catBreed = 'naiwa';
       this.customSkin = null;
       catAudio.setPurrIntensity(0);
     } else if ((breedId === 'black' || breedId === 'ragdoll') && (!skin || skin.builtin)) {
@@ -3624,6 +3633,37 @@ export class KuroCatEngine {
       ? Math.min(1, (this.careMoodUntil - this.elapsed) / 0.5)
       : 0;
     const careMood = careAmt > 0 ? this.careMood : 'idle';
+
+    if (this.catBreed === 'naiwa') {
+      // 奶蛙四帧精灵：与独立物种一致坐在键盘上，吞文件时按特效切换表情。
+      ctx.save();
+      this.applyJumpTransform(ctx, jumpPose);
+      this.drawMiniMouse(ctx);
+      this.drawKeyboard(ctx);
+      naiwaRenderer.renderBody(
+        ctx,
+        {
+          logicalW: this.logicalW,
+          logicalH: this.logicalH,
+          cx: this.catCenterX,
+          baseY: this.catBaseY,
+          scale: this.logicalW / LOGICAL_W,
+        },
+        fileEaterFx.getNaiwaFrame(),
+        breath,
+      );
+      drawCareScene2D(ctx, {
+        cx: this.catCenterX,
+        cy: this.catBaseY + 8,
+        s: this.logicalW / LOGICAL_W,
+        time: this.elapsed,
+        mood: careMood,
+        amt: careAmt,
+      });
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
 
     if (this.catBreed === 'dafeiyu') {
       const now = performance.now();

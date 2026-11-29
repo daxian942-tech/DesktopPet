@@ -555,6 +555,25 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#2563eb".to_string()),
             ..Default::default()
         },
+        CatSkinConfig {
+            id: "naiwa".to_string(),
+            species: Some("frog".to_string()),
+            name: "奶娃".to_string(),
+            emoji: Some("🐸".to_string()),
+            builtin: true,
+            fur_color: "#8fbe5a".to_string(),
+            fur_secondary_color: Some("#6f9f45".to_string()),
+            outline_color: Some("#3c5c2c".to_string()),
+            pattern: Some("solid".to_string()),
+            belly_bib_color: Some("#d8e9bf".to_string()),
+            eye_color_top: "#1c1c1c".to_string(),
+            pupil_color: Some("#101010".to_string()),
+            blush_color: Some("#f4a2a2".to_string()),
+            paw_color: Some("#a8cf7c".to_string()),
+            accent_color: Some("#c7e39a".to_string()),
+            accent_side_color: Some("#6f9f45".to_string()),
+            ..Default::default()
+        },
         // ---- Non-cat animal presets (whiskerLength=0 hides whiskers on purpose) ----
         CatSkinConfig {
             id: "shiba".to_string(),
