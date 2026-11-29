@@ -1594,6 +1594,16 @@ html.win7-ulw-mode .floating-side-menu.scheme-a-menu {
   background: rgba(255, 255, 255, 0.05);
 }
 
+/* Indented "显示设置" children under the system-monitor master switch */
+.toggle-row-sub {
+  width: calc(100% + 8px - 14px);
+  margin-left: 10px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 11px;
+  color: #c3cad6;
+}
+
 .toggle-label-wrap {
   display: inline-flex;
   align-items: center;
@@ -2132,9 +2142,18 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
 .sys-capsule.hide-chart {
   padding-bottom: 2px;
 }
+/* 资源显示开关：只影响可视化，不影响猫的负载反应 */
 .sys-capsule.hide-chart .sys-bars,
-.sys-capsule.hide-chart .sys-net-row,
-.sys-capsule.hide-chart .sys-pendant {
+.sys-capsule.hide-bars .sys-bars,
+.sys-capsule.hide-cpu [data-sys-cpu-item],
+.sys-capsule.hide-mem [data-sys-mem-item],
+.sys-capsule.hide-net .sys-net-row,
+.sys-capsule.hide-total .sys-pendant {
+  display: none;
+}
+/* 只显示 CPU 或只显示内存时，中间的点号没有意义 */
+.sys-capsule.hide-cpu [data-sys-sep],
+.sys-capsule.hide-mem [data-sys-sep] {
   display: none;
 }
 .sys-bar-track {

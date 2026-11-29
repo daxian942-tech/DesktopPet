@@ -90,6 +90,10 @@ interface AppSettings {
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
   systemChartVisible?: boolean;
+  systemShowCpu?: boolean;
+  systemShowMem?: boolean;
+  systemShowNet?: boolean;
+  systemShowSessionTotal?: boolean;
 }
 
 type InputEvent =
@@ -206,6 +210,10 @@ let settings: AppSettings = {
   systemMonitorEnabled: true,
   systemMonitorInterval: 3,
   systemChartVisible: true,
+  systemShowCpu: true,
+  systemShowMem: true,
+  systemShowNet: true,
+  systemShowSessionTotal: true,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -397,7 +405,7 @@ function renderCareQuickbar(state: PetCareState): void {
   });
 }
 
-/** Keep the head-bar chart button in sync with the persisted chart flag. */
+/** Keep the head-bar chart button in sync with the persisted bar flag. */
 function syncSysChartButtonUI(): void {
   const btn = careQuickbarEl?.querySelector<HTMLButtonElement>('[data-care-action="toggle-sys-chart"]');
   if (!btn) return;
@@ -413,14 +421,14 @@ function syncSysChartButtonUI(): void {
   btn.setAttribute('aria-label', hint);
 }
 
-/** Tap the head-bar chart switch: hide bars only, keep numbers and pet vibe. */
+/** Tap the head-bar chart switch: hide bars only, keep every numeric row. */
 function toggleSystemChart(): void {
   const next = settings.systemChartVisible === false;
   void applySettingsPatch({ systemChartVisible: next });
   agentCompanion.handleEvent({
     kind: 'bubble',
     source: 'system-monitor',
-    text: next ? '图表展开啦～' : '图表收起来啦～',
+    text: next ? '柱状图展开啦～' : '柱状图收起来啦～',
     ttlMs: 1800,
   });
 }
@@ -992,6 +1000,12 @@ function syncMenuUI(): void {
   applyDomTranslations();
   systemMonitor.setEnabled(settings.systemMonitorEnabled !== false);
   systemMonitor.setChartVisible(settings.systemChartVisible !== false);
+  systemMonitor.setResources({
+    cpu: settings.systemShowCpu !== false,
+    mem: settings.systemShowMem !== false,
+    net: settings.systemShowNet !== false,
+    sessionTotal: settings.systemShowSessionTotal !== false,
+  });
   syncSysChartButtonUI();
 
   const btnRestartAdmin = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;

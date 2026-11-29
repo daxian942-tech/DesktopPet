@@ -4,7 +4,8 @@
  *
  * 参数：
  *   ?state=idle|busy|hot   模拟采样
- *   &chart=off             收起图表（只留百分比）
+ *   &chart=off / bars=off  收起柱状图
+ *   &cpu=off&mem=off&net=off&total=off  逐项隐藏资源（显示设置验收）
  *   小窗口由 --window-size 触发真实 media query
  */
 import { SystemMonitor, type SystemMetrics } from '../src/systemMonitor';
@@ -40,7 +41,13 @@ if (root) {
   // Feed several frames so the smoothed `vibe.net` (and thus the pendant glow)
   // reaches a stable value instead of the first-frame transient.
   for (let i = 0; i < 10; i += 1) monitor.handleSample(sample);
-  monitor.setChartVisible(params.get('chart') !== 'off');
+  monitor.setChartVisible(params.get('chart') !== 'off' && params.get('bars') !== 'off');
+  monitor.setResources({
+    cpu: params.get('cpu') !== 'off',
+    mem: params.get('mem') !== 'off',
+    net: params.get('net') !== 'off',
+    sessionTotal: params.get('total') !== 'off',
+  });
 }
 if (caption) {
   const labels: Record<string, string> = {
@@ -48,6 +55,12 @@ if (caption) {
     busy: '下载中 · ↓8.2M ↑1.1M · 会话累计 1.38 GB',
     hot: '高负载 + 高速 · CPU 96% / 内存 94% · ↓40M',
   };
-  const extra = params.get('chart') === 'off' ? ' · 图表已收起' : '';
+  const hidden: string[] = [];
+  if (params.get('cpu') === 'off') hidden.push('CPU');
+  if (params.get('mem') === 'off') hidden.push('内存');
+  if (params.get('net') === 'off') hidden.push('实时网速');
+  if (params.get('total') === 'off') hidden.push('累计吊牌');
+  if (params.get('chart') === 'off' || params.get('bars') === 'off') hidden.push('柱状图');
+  const extra = hidden.length ? ` · 已隐藏：${hidden.join(' / ')}` : '';
   caption.textContent = (labels[state] || labels.idle) + extra;
 }

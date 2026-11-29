@@ -1,6 +1,12 @@
 "use strict";
 (() => {
   // src/systemMonitor.ts
+  var DEFAULT_SYSTEM_RESOURCES = {
+    cpu: true,
+    mem: true,
+    net: true,
+    sessionTotal: true
+  };
   var WARN_CPU = 90;
   var WARN_MEM = 92;
   var WARN_COOLDOWN_MS = 6e4;
@@ -36,6 +42,7 @@
     hooks;
     enabled = true;
     chartVisible = true;
+    resources = { ...DEFAULT_SYSTEM_RESOURCES };
     latest = {
       cpu: 0,
       memUsed: 0,
@@ -74,18 +81,34 @@
       this.dom.root?.classList.toggle("hidden", !enabled);
       document.body.classList.toggle("has-sysmon", enabled);
       if (!enabled) this.dom.root?.classList.remove("is-hot");
-      this.applyChartVisibility();
+      this.applyVisibility();
     }
-    /** Head-bar switch: hide the bars, net row and pendant, keep the percent numbers. */
+    /** Head-bar 📊 switch: hide only the CPU/memory bars, keep numeric rows. */
     setChartVisible(visible) {
       this.chartVisible = Boolean(visible);
-      this.applyChartVisibility();
+      this.applyVisibility();
     }
     getChartVisible() {
       return this.chartVisible;
     }
-    applyChartVisibility() {
-      this.dom.root?.classList.toggle("hide-chart", !this.chartVisible);
+    /** TrafficMonitor-style per-resource switches. Display-only: the pet still
+     * reacts to hidden metrics so turning a row off never changes behavior. */
+    setResources(resources) {
+      this.resources = { ...this.resources, ...resources };
+      this.applyVisibility();
+    }
+    getResources() {
+      return { ...this.resources };
+    }
+    applyVisibility() {
+      const el = this.dom.root;
+      if (!el) return;
+      const r = this.resources;
+      el.classList.toggle("hide-chart", !this.chartVisible);
+      el.classList.toggle("hide-cpu", r.cpu === false);
+      el.classList.toggle("hide-mem", r.mem === false);
+      el.classList.toggle("hide-net", r.net === false);
+      el.classList.toggle("hide-total", r.sessionTotal === false);
     }
     getLatest() {
       return this.latest;
@@ -196,7 +219,13 @@
     monitor.setEnabled(true);
     const sample = SAMPLES[state] || SAMPLES.idle;
     for (let i = 0; i < 10; i += 1) monitor.handleSample(sample);
-    monitor.setChartVisible(params.get("chart") !== "off");
+    monitor.setChartVisible(params.get("chart") !== "off" && params.get("bars") !== "off");
+    monitor.setResources({
+      cpu: params.get("cpu") !== "off",
+      mem: params.get("mem") !== "off",
+      net: params.get("net") !== "off",
+      sessionTotal: params.get("total") !== "off"
+    });
   }
   if (caption) {
     const labels = {
@@ -204,7 +233,13 @@
       busy: "\u4E0B\u8F7D\u4E2D \xB7 \u21938.2M \u21911.1M \xB7 \u4F1A\u8BDD\u7D2F\u8BA1 1.38 GB",
       hot: "\u9AD8\u8D1F\u8F7D + \u9AD8\u901F \xB7 CPU 96% / \u5185\u5B58 94% \xB7 \u219340M"
     };
-    const extra = params.get("chart") === "off" ? " \xB7 \u56FE\u8868\u5DF2\u6536\u8D77" : "";
+    const hidden = [];
+    if (params.get("cpu") === "off") hidden.push("CPU");
+    if (params.get("mem") === "off") hidden.push("\u5185\u5B58");
+    if (params.get("net") === "off") hidden.push("\u5B9E\u65F6\u7F51\u901F");
+    if (params.get("total") === "off") hidden.push("\u7D2F\u8BA1\u540A\u724C");
+    if (params.get("chart") === "off" || params.get("bars") === "off") hidden.push("\u67F1\u72B6\u56FE");
+    const extra = hidden.length ? ` \xB7 \u5DF2\u9690\u85CF\uFF1A${hidden.join(" / ")}` : "";
     caption.textContent = (labels[state] || labels.idle) + extra;
   }
 })();

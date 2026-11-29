@@ -36,6 +36,21 @@ export interface SystemMonitorHooks {
   onWarn?: (text: string) => void;
 }
 
+/** TrafficMonitor-style "显示设置": which resources are visible in the capsule. */
+export type SystemResources = {
+  cpu: boolean;
+  mem: boolean;
+  net: boolean;
+  sessionTotal: boolean;
+};
+
+export const DEFAULT_SYSTEM_RESOURCES: SystemResources = {
+  cpu: true,
+  mem: true,
+  net: true,
+  sessionTotal: true,
+};
+
 const WARN_CPU = 90;
 const WARN_MEM = 92;
 const WARN_COOLDOWN_MS = 60_000;
@@ -91,6 +106,7 @@ export class SystemMonitor {
   private hooks: SystemMonitorHooks;
   private enabled = true;
   private chartVisible = true;
+  private resources: SystemResources = { ...DEFAULT_SYSTEM_RESOURCES };
   private latest: SystemMetrics = {
     cpu: 0, memUsed: 0, memTotal: 0, memPct: 0, petRss: 0,
     netDownBps: 0, netUpBps: 0, netSessDown: 0, netSessUp: 0,
@@ -124,21 +140,39 @@ export class SystemMonitor {
     this.dom.root?.classList.toggle('hidden', !enabled);
     document.body.classList.toggle('has-sysmon', enabled);
     if (!enabled) this.dom.root?.classList.remove('is-hot');
-    this.applyChartVisibility();
+    this.applyVisibility();
   }
 
-  /** Head-bar switch: hide the bars, net row and pendant, keep the percent numbers. */
+  /** Head-bar 📊 switch: hide only the CPU/memory bars, keep numeric rows. */
   setChartVisible(visible: boolean): void {
     this.chartVisible = Boolean(visible);
-    this.applyChartVisibility();
+    this.applyVisibility();
   }
 
   getChartVisible(): boolean {
     return this.chartVisible;
   }
 
-  private applyChartVisibility(): void {
-    this.dom.root?.classList.toggle('hide-chart', !this.chartVisible);
+  /** TrafficMonitor-style per-resource switches. Display-only: the pet still
+   * reacts to hidden metrics so turning a row off never changes behavior. */
+  setResources(resources: Partial<SystemResources>): void {
+    this.resources = { ...this.resources, ...resources };
+    this.applyVisibility();
+  }
+
+  getResources(): SystemResources {
+    return { ...this.resources };
+  }
+
+  private applyVisibility(): void {
+    const el = this.dom.root;
+    if (!el) return;
+    const r = this.resources;
+    el.classList.toggle('hide-chart', !this.chartVisible);
+    el.classList.toggle('hide-cpu', r.cpu === false);
+    el.classList.toggle('hide-mem', r.mem === false);
+    el.classList.toggle('hide-net', r.net === false);
+    el.classList.toggle('hide-total', r.sessionTotal === false);
   }
 
   getLatest(): SystemMetrics {

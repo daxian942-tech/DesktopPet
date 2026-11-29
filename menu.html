@@ -451,7 +451,27 @@
               <div class="dp-sys-group-title">系统监控</div>
               <div class="dp-sys-list">
                 <button class="toggle-row" data-action="toggle-system-monitor" type="button" role="switch" aria-checked="true" id="sw-system-monitor">
-                  <span class="toggle-label">显示 CPU 与内存占用</span>
+                  <span class="toggle-label">启用系统监控</span>
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                </button>
+                <button class="toggle-row toggle-row-sub" data-action="toggle-sys-cpu" type="button" role="switch" aria-checked="true" id="sw-sys-cpu">
+                  <span class="toggle-label">显示 CPU 占用</span>
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                </button>
+                <button class="toggle-row toggle-row-sub" data-action="toggle-sys-mem" type="button" role="switch" aria-checked="true" id="sw-sys-mem">
+                  <span class="toggle-label">显示内存占用</span>
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                </button>
+                <button class="toggle-row toggle-row-sub" data-action="toggle-sys-net" type="button" role="switch" aria-checked="true" id="sw-sys-net">
+                  <span class="toggle-label">显示实时上下行网速</span>
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                </button>
+                <button class="toggle-row toggle-row-sub" data-action="toggle-sys-total" type="button" role="switch" aria-checked="true" id="sw-sys-total">
+                  <span class="toggle-label">显示会话累计流量吊牌</span>
+                  <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+                </button>
+                <button class="toggle-row toggle-row-sub" data-action="toggle-sys-chart" type="button" role="switch" aria-checked="true" id="sw-sys-chart">
+                  <span class="toggle-label">显示 CPU / 内存柱状图</span>
                   <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
                 </button>
                 <div class="setting-row">

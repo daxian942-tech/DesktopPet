@@ -90,3 +90,37 @@ for j, line in enumerate(notes):
 target = root / "交付产物/系统监控-网速验收.png"
 im.save(target)
 print("saved:", target)
+
+# --- 第二张：TrafficMonitor 风格「显示设置」逐项开关验收 ---
+RESOURCE_STATES = [
+    ("res_all", "?state=busy", "全部显示（默认）"),
+    ("res_cpu", "?state=busy&mem=off&net=off&total=off&bars=off", "只显示 CPU"),
+    ("res_mem", "?state=busy&cpu=off&net=off&total=off&bars=off", "只显示内存"),
+    ("res_net", "?state=busy&cpu=off&mem=off&total=off&bars=off", "只显示实时网速"),
+    ("res_total", "?state=busy&cpu=off&mem=off&net=off&bars=off", "只显示累计吊牌"),
+    ("res_chart", "?state=busy&chart=off", "柱状图收起 · 数字/网速/吊牌保留"),
+]
+res_paths = []
+for key, query, label in RESOURCE_STATES:
+    dest = out / f"sysmon_{key}.png"
+    print(f"[{key}] -> {dest.name}")
+    shot(query, dest, (CW, CH))
+    res_paths.append((dest, label))
+
+res_im = Image.new("RGB", (W, H), "#20242b")
+res_d = ImageDraw.Draw(res_im)
+res_d.text(
+    (14, 10),
+    "DesktopPet 系统监控「显示设置」验收 — CPU / 内存 / 实时网速 / 累计吊牌 / 柱状图 可独立开关（×2.4 放大）",
+    fill="#ffffff", font=FONT,
+)
+for i, (p, label) in enumerate(res_paths):
+    src = Image.open(p).convert("RGB")
+    x = (i % COLS) * CW
+    y = 46 + (i // COLS) * (CH + LABEL_H)
+    res_im.paste(src, (x, y))
+    res_d.text((x + 10, y + CH + 5), label, fill="#e8e8e8", font=FONT_SM)
+
+res_target = root / "交付产物/系统监控-资源显示配置验收.png"
+res_im.save(res_target)
+print("saved:", res_target)
