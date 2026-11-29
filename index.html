@@ -27,7 +27,11 @@
 
     <!-- 右键点击悬浮监控条：样式切换 + 独立参数管理窗口 -->
     <div id="sys-context-menu" class="sys-context-menu hidden" role="menu" aria-label="系统监控设置">
-      <div class="sys-ctx-title">显示样式</div>
+      <div class="sys-ctx-head">
+        <span class="sys-ctx-title">监控条设置</span>
+        <button id="sys-ctx-close" class="sys-ctx-close" type="button" aria-label="关闭菜单" title="关闭">✕</button>
+      </div>
+      <div class="sys-ctx-title sys-ctx-subtitle">显示样式</div>
       <button class="sys-ctx-item active" data-sys-style="classic" type="button" role="menuitemradio">经典双行 <span class="sys-ctx-check">✓</span></button>
       <button class="sys-ctx-item" data-sys-style="compact" type="button" role="menuitemradio">单行紧凑 <span class="sys-ctx-check">✓</span></button>
       <button class="sys-ctx-item" data-sys-style="speed" type="button" role="menuitemradio">只看网速 <span class="sys-ctx-check">✓</span></button>

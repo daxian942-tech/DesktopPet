@@ -372,6 +372,10 @@ let careQuickbarLeaveTimer: number | null = null;
 let careQuickbarHover = false;
 let careQuickbarAnchorX: number | null = null;
 let careQuickbarAnchorY: number | null = null;
+/** While the monitor context menu is up, the whole transparent window must
+ *  accept clicks; otherwise the Rust hit-test loop makes outside clicks
+ *  click-through and the menu can only be dismissed with Escape. */
+let sysContextMenuOpen = false;
 
 /** Register the quick-bar rect with the Rust hit-test loop so the transparent
  *  window stays clickable over it (same mechanism as the tail picker). */
@@ -404,6 +408,12 @@ function syncCareQuickbarBounds(): void {
  *  text. The Rust hit-test loop otherwise treats the top strip as click-through. */
 function syncSysmonBounds(): void {
   if (!sysCapsuleEl) return;
+  // Popup open: keep every click inside the pet window, so clicking anywhere
+  // outside the menu reaches the document-level dismiss handler below.
+  if (sysContextMenuOpen) {
+    void invoke('set_sysmon_bounds', { bounds: [0, 0, 1, 1] }).catch(() => {});
+    return;
+  }
   if (sysCapsuleEl.classList.contains('hidden')) {
     void invoke('set_sysmon_bounds', { bounds: null }).catch(() => {});
     return;
@@ -442,14 +452,20 @@ function syncSysContextMenuUI(): void {
 }
 
 function closeSysContextMenu(): void {
+  if (!sysContextMenuOpen && sysContextMenuEl?.classList.contains('hidden')) return;
+  sysContextMenuOpen = false;
   sysContextMenuEl?.classList.add('hidden');
+  // Restore the narrow, capsule-only clickable strip immediately.
+  syncSysmonBounds();
 }
 
 function openSysContextMenu(clientX: number, clientY: number): void {
   if (!sysContextMenuEl || !sysCapsuleEl || sysCapsuleEl.classList.contains('hidden')) return;
   closeCareQuickbar();
   syncSysContextMenuUI();
+  sysContextMenuOpen = true;
   sysContextMenuEl.classList.remove('hidden');
+  syncSysmonBounds();
   const w = sysContextMenuEl.offsetWidth || 176;
   const h = sysContextMenuEl.offsetHeight || 150;
   const x = Math.max(4, Math.min((window.innerWidth || w) - w - 4, clientX));
@@ -626,14 +642,30 @@ sysCapsuleEl?.addEventListener('mousedown', (e) => {
     }),
   );
 });
-document.addEventListener('mousedown', (e) => {
-  if (!sysContextMenuEl || sysContextMenuEl.classList.contains('hidden')) return;
-  if ((e.target as HTMLElement)?.closest?.('#sys-context-menu')) return;
+document.getElementById('sys-ctx-close')?.addEventListener('mousedown', (e) => e.stopPropagation());
+document.getElementById('sys-ctx-close')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
   closeSysContextMenu();
 });
+document.addEventListener('mousedown', (e) => {
+  if (!sysContextMenuOpen) return;
+  if ((e.target as HTMLElement)?.closest?.('#sys-context-menu')) return;
+  // A click on the transparent area, the cat canvas or anywhere else in the
+  // pet window dismisses the popup. Capture + stopPropagation keep the same
+  // click from starting a cat drag / tap gesture.
+  e.stopPropagation();
+  closeSysContextMenu();
+}, true);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSysContextMenu();
 });
+// A click outside the small pet window (on the desktop / another app) never
+// reaches the WebView, so treat focus loss as "clicked elsewhere" too.
+window.addEventListener('blur', () => closeSysContextMenu());
+void getCurrentWindow()
+  .listen('tauri://blur', () => closeSysContextMenu())
+  .catch(() => {});
 sysContextMenuEl?.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-sys-style], [data-sys-action]');
   if (!btn) return;
