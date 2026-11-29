@@ -2059,7 +2059,8 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   padding: 2px 8px 3px;
   color: #f2f4f8;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.8);
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: default;
   user-select: none;
 }
 /* TrafficMonitor-style: compact text rows, no bars, docked above the pet. */

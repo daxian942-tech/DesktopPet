@@ -570,6 +570,37 @@ window.addEventListener(
   },
   true,
 );
+// The capsule now accepts pointer events so WebView2 always dispatches
+// `contextmenu` on it. Forward plain left presses to the canvas underneath so
+// cat tap / drag / jump gestures still work exactly as before.
+sysCapsuleEl?.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  openSysContextMenu(e.clientX, e.clientY);
+});
+sysCapsuleEl?.addEventListener('mousedown', (e) => {
+  if (e.button !== 0 || !sysCapsuleEl) return;
+  const x = e.clientX;
+  const y = e.clientY;
+  sysCapsuleEl.style.pointerEvents = 'none';
+  const under = document.elementFromPoint(x, y) as HTMLElement | null;
+  sysCapsuleEl.style.pointerEvents = '';
+  if (!under || under === sysCapsuleEl) return;
+  under.dispatchEvent(
+    new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true,
+      view: window,
+      button: 0,
+      buttons: 1,
+      clientX: x,
+      clientY: y,
+      screenX: e.screenX,
+      screenY: e.screenY,
+      detail: e.detail,
+    }),
+  );
+});
 document.addEventListener('mousedown', (e) => {
   if (!sysContextMenuEl || sysContextMenuEl.classList.contains('hidden')) return;
   if ((e.target as HTMLElement)?.closest?.('#sys-context-menu')) return;

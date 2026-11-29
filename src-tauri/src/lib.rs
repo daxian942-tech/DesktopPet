@@ -1037,10 +1037,10 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
 }
 
 /// 设置菜单是正方形面板：宽高取同一个边长。
-/// 520 逻辑像素能放下 3 列大图标网格，1080p 屏幕也留得下边距。
-const SIDE_MENU_LOGICAL_W: f64 = 520.0;
+/// 480 逻辑像素仍能放下 3 列图标网格，但比原来的 520 轻巧不少。
+const SIDE_MENU_LOGICAL_W: f64 = 480.0;
 /// 正方形面板的边长下限，屏幕再矮也不会缩到看不清。
-const SIDE_MENU_MIN_SIDE: f64 = 420.0;
+const SIDE_MENU_MIN_SIDE: f64 = 400.0;
 
 /// Computes a non-overlapping physical position `(mx, my)` for the floating menu popover
 /// beside the cat window: prefers LEFT (since the cat defaults to bottom-right), then RIGHT,
@@ -6430,16 +6430,16 @@ mod side_menu_layout_tests {
 
     #[test]
     fn places_square_side_menu_with_zero_overlap() {
-        assert!((super::SIDE_MENU_LOGICAL_W - 520.0).abs() < 1e-6);
-        assert!((super::SIDE_MENU_MIN_SIDE - 420.0).abs() < 1e-6);
+        assert!((super::SIDE_MENU_LOGICAL_W - 480.0).abs() < 1e-6);
+        assert!((super::SIDE_MENU_MIN_SIDE - 400.0).abs() < 1e-6);
         let pet = (1580, 620, 315, 410);
         let work = (0, 0, 1920, 1040);
-        let menu = (520, 520);
+        let menu = (480, 480);
         let (mx, my) = compute_side_menu_pos(pet, work, menu, 10, 10);
-        assert_eq!(mx, 1580 - 520 - 10);
+        assert_eq!(mx, 1580 - 480 - 10);
         assert!(mx + menu.0 <= pet.0);
-        // 正方形 520 面板底部对齐猫窗口底部，再按工作区下边界收进屏幕
-        assert_eq!(my, (620 + 410 - 520).min(1040 - 520 - 10));
+        // 正方形 480 面板底部对齐猫窗口底部，再按工作区下边界收进屏幕
+        assert_eq!(my, (620 + 410 - 480).min(1040 - 480 - 10));
     }
 
     #[test]
