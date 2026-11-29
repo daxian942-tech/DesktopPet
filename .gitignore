@@ -65,3 +65,13 @@ _jump_shots/
 _video_assets/
 _video_audio/
 _sysmon_shots/
+
+# 视频/音频渲染产物与素材不入库（工程源码保留）
+交付产物/*.mp4
+交付产物/*.wav
+交付产物/*.mp3
+交付产物/*-封面.png
+宣传视频/*/audio/
+宣传视频/*/qa/
+宣传视频/*/stills/
+宣传视频/*/public/
