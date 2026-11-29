@@ -12,7 +12,7 @@ import {
 } from './catEngine';
 import { catAudio } from './audio';
 import { AgentCompanionController, type AgentCompanionEvent } from './agentCompanion';
-import { SystemMonitor, type SystemMetrics } from './systemMonitor';
+import { SystemMonitor, type SystemMetrics, type SystemMonitorStyle } from './systemMonitor';
 import {
   CompanionFeatures,
   type CompanionAction,
@@ -89,6 +89,7 @@ interface AppSettings {
   companionTypingSemantics?: boolean;
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
+  systemStyle?: SystemMonitorStyle;
   systemShowCpu?: boolean;
   systemShowMem?: boolean;
   systemShowNet?: boolean;
@@ -208,6 +209,7 @@ let settings: AppSettings = {
   companionTypingSemantics: false,
   systemMonitorEnabled: true,
   systemMonitorInterval: 3,
+  systemStyle: 'classic',
   systemShowCpu: true,
   systemShowMem: true,
   systemShowNet: true,
@@ -245,6 +247,7 @@ const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanEl
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
 const agentBubbleEl = document.getElementById('agent-bubble') as HTMLDivElement | null;
 const sysCapsuleEl = document.getElementById('sys-capsule') as HTMLDivElement | null;
+const sysContextMenuEl = document.getElementById('sys-context-menu') as HTMLDivElement | null;
 const careQuickbarEl = document.getElementById('care-quickbar') as HTMLDivElement | null;
 const engine = new KuroCatEngine(canvas);
 engine.onDeepSleep = () => {
@@ -403,6 +406,33 @@ function renderCareQuickbar(state: PetCareState): void {
   });
 }
 
+/** Right-click menu on the floating monitor: style presets + manager window. */
+function syncSysContextMenuUI(): void {
+  if (!sysContextMenuEl) return;
+  const current = settings.systemStyle || 'classic';
+  sysContextMenuEl.querySelectorAll<HTMLButtonElement>('[data-sys-style]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.sysStyle === current);
+    btn.setAttribute('aria-checked', String(btn.dataset.sysStyle === current));
+  });
+}
+
+function closeSysContextMenu(): void {
+  sysContextMenuEl?.classList.add('hidden');
+}
+
+function openSysContextMenu(clientX: number, clientY: number): void {
+  if (!sysContextMenuEl || !sysCapsuleEl || sysCapsuleEl.classList.contains('hidden')) return;
+  closeCareQuickbar();
+  syncSysContextMenuUI();
+  sysContextMenuEl.classList.remove('hidden');
+  const w = sysContextMenuEl.offsetWidth || 176;
+  const h = sysContextMenuEl.offsetHeight || 150;
+  const x = Math.max(4, Math.min((window.innerWidth || w) - w - 4, clientX));
+  const y = Math.max(4, Math.min((window.innerHeight || h) - h - 4, clientY));
+  sysContextMenuEl.style.left = `${Math.round(x)}px`;
+  sysContextMenuEl.style.top = `${Math.round(y)}px`;
+}
+
 /** Adapt the quick bar to tiny pet windows before measuring/positioning it. */
 function updateCareQuickbarLayout(): void {
   if (!careQuickbarEl) return;
@@ -524,6 +554,52 @@ careQuickbarEl?.addEventListener('click', (e) => {
   // keep the bar open after a tap so users can chain actions, but restart the timer
   scheduleCareQuickbarAutoHide();
 });
+// Right-click on the monitor text (pointer-events:none on the capsule) is
+// detected by geometry in the capture phase, before the canvas context handler.
+window.addEventListener(
+  'contextmenu',
+  (e) => {
+    if (!sysCapsuleEl || sysCapsuleEl.classList.contains('hidden')) return;
+    const r = sysCapsuleEl.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    openSysContextMenu(e.clientX, e.clientY);
+  },
+  true,
+);
+document.addEventListener('mousedown', (e) => {
+  if (!sysContextMenuEl || sysContextMenuEl.classList.contains('hidden')) return;
+  if ((e.target as HTMLElement)?.closest?.('#sys-context-menu')) return;
+  closeSysContextMenu();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSysContextMenu();
+});
+sysContextMenuEl?.addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-sys-style], [data-sys-action]');
+  if (!btn) return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeSysContextMenu();
+  const style = btn.dataset.sysStyle;
+  if (style === 'classic' || style === 'compact' || style === 'speed') {
+    void applySettingsPatch({ systemStyle: style });
+    agentCompanion.handleEvent({
+      kind: 'bubble',
+      source: 'system-monitor',
+      text: style === 'classic' ? '切回经典双行啦～' : style === 'compact' ? '紧凑模式，省地方～' : '只看网速，清爽～',
+      ttlMs: 1600,
+    });
+    return;
+  }
+  if (btn.dataset.sysAction === 'manage') {
+    void invoke('open_sysmon_manager').catch((err) => console.error('open_sysmon_manager:', err));
+  }
+});
+
 // The entrance animation scales the bar; re-sync the clickable rect once it settles.
 careQuickbarEl?.addEventListener('animationend', (e) => {
   if (e.target !== careQuickbarEl || !careQuickbarOpen) return;
@@ -967,12 +1043,14 @@ function syncMenuUI(): void {
   setActiveLocale(settings.language, resolvedBackendLocale);
   applyDomTranslations();
   systemMonitor.setEnabled(settings.systemMonitorEnabled !== false);
+  systemMonitor.setStyle(settings.systemStyle || 'classic');
   systemMonitor.setResources({
     cpu: settings.systemShowCpu !== false,
     mem: settings.systemShowMem !== false,
     net: settings.systemShowNet !== false,
     sessionTotal: settings.systemShowSessionTotal !== false,
   });
+  syncSysContextMenuUI();
 
   const btnRestartAdmin = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
   const adminRestartLabel = document.getElementById('admin-restart-label');

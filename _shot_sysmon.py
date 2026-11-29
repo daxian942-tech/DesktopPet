@@ -33,14 +33,14 @@ STATES = [
 ]
 
 
-def shot(query, dest, size):
+def shot(query, dest, size, page_url=None):
     cmd = [
         chrome, "--headless=new", "--disable-gpu-sandbox",
         f"--window-size={size[0]},{size[1]}",
         "--screenshot=" + str(dest),
         "--virtual-time-budget=3500",
         "--allow-file-access-from-files",
-        page + query,
+        (page_url or page) + query,
     ]
     subprocess.run(cmd, check=True, capture_output=True)
 
@@ -125,3 +125,35 @@ for i, (p, label) in enumerate(res_paths):
 res_target = root / "交付产物/系统监控-资源显示配置验收.png"
 res_im.save(res_target)
 print("saved:", res_target)
+
+# --- 第三张：右键菜单 + 三套样式 + 独立参数管理窗口 ---
+STYLE_STATES = [
+    ("style_classic", "?state=busy&style=classic", "经典双行（默认）", page),
+    ("style_compact", "?state=busy&style=compact", "单行紧凑", page),
+    ("style_speed", "?state=busy&style=speed", "只看网速", page),
+    ("ctx_menu", "", "右键菜单：样式 / 管理参数", (root / "tools/sysmon-menu-preview.html").as_uri()),
+]
+style_paths = []
+for key, query, label, page_url in STYLE_STATES:
+    dest = out / f"sysmon_{key}.png"
+    print(f"[{key}] -> {dest.name}")
+    shot(query, dest, (CW, CH), page_url)
+    style_paths.append((dest, label))
+
+style_im = Image.new("RGB", (CW * 2, 46 + 2 * (CH + LABEL_H)), "#20242b")
+style_d = ImageDraw.Draw(style_im)
+style_d.text(
+    (14, 10),
+    "DesktopPet 悬浮监控右键交互 — 三套 TrafficMonitor 文本样式 + 独立参数管理窗口",
+    fill="#ffffff", font=FONT,
+)
+for i, (p, label) in enumerate(style_paths):
+    src = Image.open(p).convert("RGB")
+    x = (i % 2) * CW
+    y = 46 + (i // 2) * (CH + LABEL_H)
+    style_im.paste(src, (x, y))
+    style_d.text((x + 10, y + CH + 5), label, fill="#e8e8e8", font=FONT_SM)
+
+style_target = root / "交付产物/系统监控-右键样式验收.png"
+style_im.save(style_target)
+print("saved:", style_target)

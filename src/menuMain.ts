@@ -68,6 +68,7 @@ interface AppSettings {
   companionTypingSemantics?: boolean;
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
+  systemStyle?: 'classic' | 'compact' | 'speed';
   systemShowCpu?: boolean;
   systemShowMem?: boolean;
   systemShowNet?: boolean;
@@ -546,6 +547,10 @@ function syncUI(): void {
   document.querySelectorAll<HTMLButtonElement>('[data-action^="toggle-sys-"]').forEach((btn) => {
     btn.disabled = settings.systemMonitorEnabled === false;
   });
+  const sysStyle = settings.systemStyle || 'classic';
+  document.querySelectorAll<HTMLButtonElement>('[data-sysstyle]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.sysstyle === sysStyle);
+  });
   const sysInterval = String(
     settings.systemMonitorInterval === 2 || settings.systemMonitorInterval === 5
       ? settings.systemMonitorInterval
@@ -931,7 +936,7 @@ async function bootstrap(): Promise<void> {
     }
 
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-kbtheme], [data-tailmode], [data-fpscap], [data-sysinterval], [data-livechroma]',
+      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-kbtheme], [data-tailmode], [data-fpscap], [data-sysstyle], [data-sysinterval], [data-livechroma]',
     );
     if (!target) return;
 
@@ -945,6 +950,12 @@ async function bootstrap(): Promise<void> {
       const fpsAttr = target.dataset.fpscap;
       if (fpsAttr === '0' || fpsAttr === '30') {
         void applySettingsPatch({ fpsCap: fpsAttr === '30' ? 30 : 0 });
+        return;
+      }
+
+      const sysStyleAttr = target.dataset.sysstyle;
+      if (sysStyleAttr === 'classic' || sysStyleAttr === 'compact' || sysStyleAttr === 'speed') {
+        void applySettingsPatch({ systemStyle: sysStyleAttr });
         return;
       }
 

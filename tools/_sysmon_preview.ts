@@ -4,6 +4,7 @@
  *
  * 参数：
  *   ?state=idle|busy|hot   模拟采样
+ *   &style=classic|compact|speed  样式预设（右键菜单验收）
  *   &cpu=off&mem=off&net=off&total=off  逐项隐藏资源（显示设置验收）
  *   小窗口由 --window-size 触发真实 media query
  */
@@ -40,6 +41,7 @@ if (root) {
   // Feed several frames so the smoothed `vibe.net` (and thus the pendant glow)
   // reaches a stable value instead of the first-frame transient.
   for (let i = 0; i < 10; i += 1) monitor.handleSample(sample);
+  monitor.setStyle(params.get('style') || 'classic');
   monitor.setResources({
     cpu: params.get('cpu') !== 'off',
     mem: params.get('mem') !== 'off',
@@ -58,6 +60,9 @@ if (caption) {
   if (params.get('mem') === 'off') hidden.push('内存');
   if (params.get('net') === 'off') hidden.push('实时网速');
   if (params.get('total') === 'off') hidden.push('累计吊牌');
+  const styleLabels: Record<string, string> = { classic: '经典双行', compact: '单行紧凑', speed: '只看网速' };
+  const styleParam = params.get('style');
   const extra = hidden.length ? ` · 已隐藏：${hidden.join(' / ')}` : '';
-  caption.textContent = (labels[state] || labels.idle) + extra;
+  const styleText = styleParam && styleLabels[styleParam] ? ` · ${styleLabels[styleParam]}` : '';
+  caption.textContent = (labels[state] || labels.idle) + styleText + extra;
 }

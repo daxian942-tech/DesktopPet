@@ -41,6 +41,7 @@
     dom;
     hooks;
     enabled = true;
+    style = "classic";
     resources = { ...DEFAULT_SYSTEM_RESOURCES };
     latest = {
       cpu: 0,
@@ -89,10 +90,18 @@
     getResources() {
       return { ...this.resources };
     }
+    /** Switch between the three compact text layouts. */
+    setStyle(style) {
+      this.style = style === "compact" || style === "speed" ? style : "classic";
+      this.applyVisibility();
+    }
     applyVisibility() {
       const el = this.dom.root;
       if (!el) return;
       const r = this.resources;
+      el.classList.toggle("style-classic", this.style === "classic");
+      el.classList.toggle("style-compact", this.style === "compact");
+      el.classList.toggle("style-speed", this.style === "speed");
       el.classList.toggle("hide-cpu", r.cpu === false);
       el.classList.toggle("hide-mem", r.mem === false);
       el.classList.toggle("hide-net", r.net === false);
@@ -205,6 +214,7 @@
     monitor.setEnabled(true);
     const sample = SAMPLES[state] || SAMPLES.idle;
     for (let i = 0; i < 10; i += 1) monitor.handleSample(sample);
+    monitor.setStyle(params.get("style") || "classic");
     monitor.setResources({
       cpu: params.get("cpu") !== "off",
       mem: params.get("mem") !== "off",
@@ -223,7 +233,10 @@
     if (params.get("mem") === "off") hidden.push("\u5185\u5B58");
     if (params.get("net") === "off") hidden.push("\u5B9E\u65F6\u7F51\u901F");
     if (params.get("total") === "off") hidden.push("\u7D2F\u8BA1\u540A\u724C");
+    const styleLabels = { classic: "\u7ECF\u5178\u53CC\u884C", compact: "\u5355\u884C\u7D27\u51D1", speed: "\u53EA\u770B\u7F51\u901F" };
+    const styleParam = params.get("style");
     const extra = hidden.length ? ` \xB7 \u5DF2\u9690\u85CF\uFF1A${hidden.join(" / ")}` : "";
-    caption.textContent = (labels[state] || labels.idle) + extra;
+    const styleText = styleParam && styleLabels[styleParam] ? ` \xB7 ${styleLabels[styleParam]}` : "";
+    caption.textContent = (labels[state] || labels.idle) + styleText + extra;
   }
 })();

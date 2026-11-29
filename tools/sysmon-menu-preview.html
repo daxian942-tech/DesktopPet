@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>监控条右键菜单验收</title>
+    <link rel="stylesheet" href="../src/style.css" />
+    <style>
+      html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+      body {
+        background: radial-gradient(circle at 50% 72%, #343944 0%, #191c22 58%, #111318 100%) !important;
+        font-family: system-ui, "Microsoft YaHei", sans-serif;
+      }
+      #sys-capsule { transform: scale(1.8); transform-origin: top center; left: 120px; top: 34px; }
+      #sys-context-menu { transform: scale(1.6); transform-origin: top left; left: 170px; top: 70px; }
+      .preview-pet {
+        position: fixed; left: 50%; top: 62%; transform: translate(-50%, -50%);
+        font-size: 148px; line-height: 1;
+        filter: drop-shadow(0 16px 24px rgba(0, 0, 0, 0.45));
+      }
+      .preview-caption {
+        position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+        color: #aab2c0; font-size: 12px; font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="sys-capsule" class="sys-capsule style-classic">
+      <div class="sys-line sys-line-metrics">
+        <span class="sys-metric" data-sys-cpu-item><span class="sys-key">CPU</span><b class="sys-cpu-num">38%</b></span>
+        <span class="sys-metric" data-sys-mem-item><span class="sys-key">内存</span><b class="sys-mem-num">44%</b></span>
+      </div>
+      <div class="sys-line sys-line-net" data-sys-net-row>
+        <span class="sys-net-down">↓8.2M/s</span>
+        <span class="sys-net-up">↑1.1M/s</span>
+      </div>
+      <div class="sys-pendant" data-sys-pendant>
+        <span class="sys-pendant-label">本次</span>
+        <span class="sys-pendant-down">↓ 1.38 GB</span>
+        <span class="sys-pendant-up">↑ 200.3 MB</span>
+      </div>
+    </div>
+
+    <div id="sys-context-menu" class="sys-context-menu" role="menu">
+      <div class="sys-ctx-title">显示样式</div>
+      <button class="sys-ctx-item active" type="button" role="menuitemradio">经典双行 <span class="sys-ctx-check">✓</span></button>
+      <button class="sys-ctx-item" type="button" role="menuitemradio">单行紧凑 <span class="sys-ctx-check">✓</span></button>
+      <button class="sys-ctx-item" type="button" role="menuitemradio">只看网速 <span class="sys-ctx-check">✓</span></button>
+      <div class="sys-ctx-sep"></div>
+      <button class="sys-ctx-item" type="button" role="menuitem">管理参数… <span>⚙</span></button>
+    </div>
+
+    <div class="preview-pet">🐈‍⬛</div>
+    <div class="preview-caption">右键点击悬浮参数 → 切换 3 套样式 / 打开独立参数管理窗口</div>
+  </body>
+</html>

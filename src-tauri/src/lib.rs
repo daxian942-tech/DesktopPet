@@ -945,6 +945,7 @@ fn update_settings(app: AppHandle, state: State<'_, AppState>, mut patch: AppSet
     patch.render_mode = config::normalize_render_mode(&patch.render_mode);
     patch.collar_color = config::normalize_collar_color(&patch.collar_color);
     patch.headphone_mode = config::normalize_headphone_mode(&patch.headphone_mode);
+    patch.system_style = config::normalize_system_style(&patch.system_style);
     patch.fps_cap = config::normalize_fps_cap(patch.fps_cap);
     patch.system_monitor_interval = patch.system_monitor_interval.clamp(1, 30);
     patch.language = config::normalize_language(&patch.language);
@@ -1287,6 +1288,59 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
     let _ = menu_win.show();
     let _ = menu_win.set_focus();
     let _ = app.emit("kuro-menu-opened", ());
+    Ok(())
+}
+
+/// Open the compact, dedicated system-monitor parameter manager. Reuses the
+/// window if it already exists; hiding instead of destroying avoids WebView2
+/// re-creation cost and keeps the extra browser args identical to `main`.
+#[tauri::command]
+async fn open_sysmon_manager(app: AppHandle) -> Result<(), String> {
+    let manager = if let Some(existing) = app.get_webview_window("sysmon-manager") {
+        existing
+    } else {
+        #[cfg(windows)]
+        let use_transparent = !win_needs_win7_ulw();
+        #[cfg(not(windows))]
+        let use_transparent = true;
+
+        let created = match tauri::WebviewWindowBuilder::new(
+            &app,
+            "sysmon-manager",
+            tauri::WebviewUrl::App("sysmon.html".into()),
+        )
+        .title("DesktopPet 监控参数")
+        .inner_size(360.0, 470.0)
+        .decorations(false)
+        .resizable(false)
+        .transparent(use_transparent)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(false)
+        .additional_browser_args(WEBVIEW_BROWSER_ARGS)
+        .build()
+        {
+            Ok(w) => w,
+            Err(err) => {
+                eprintln!("[kurocat] open_sysmon_manager: failed to build window: {err}");
+                return Err(err.to_string());
+            }
+        };
+        let app_ev = app.clone();
+        created.on_window_event(move |event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                if let Some(w) = app_ev.get_webview_window("sysmon-manager") {
+                    let _ = w.hide();
+                }
+            }
+        });
+        created
+    };
+    let _ = manager.set_always_on_top(true);
+    let _ = manager.show();
+    let _ = manager.set_focus();
     Ok(())
 }
 
@@ -6062,6 +6116,7 @@ pub fn run() {
             get_app_version,
             update_settings,
             open_context_menu,
+            open_sysmon_manager,
             close_context_menu,
             close_live_capture_window,
             open_tail_picker_from_menu,

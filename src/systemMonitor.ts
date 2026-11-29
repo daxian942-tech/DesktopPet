@@ -36,6 +36,9 @@ export interface SystemMonitorHooks {
   onWarn?: (text: string) => void;
 }
 
+/** Visual presets switched from the right-click menu / manager window. */
+export type SystemMonitorStyle = 'classic' | 'compact' | 'speed';
+
 /** TrafficMonitor-style "显示设置": which resources are visible in the capsule. */
 export type SystemResources = {
   cpu: boolean;
@@ -103,6 +106,7 @@ export class SystemMonitor {
   private dom: SystemMonitorDom;
   private hooks: SystemMonitorHooks;
   private enabled = true;
+  private style: SystemMonitorStyle = 'classic';
   private resources: SystemResources = { ...DEFAULT_SYSTEM_RESOURCES };
   private latest: SystemMetrics = {
     cpu: 0, memUsed: 0, memTotal: 0, memPct: 0, petRss: 0,
@@ -149,10 +153,19 @@ export class SystemMonitor {
     return { ...this.resources };
   }
 
+  /** Switch between the three compact text layouts. */
+  setStyle(style: SystemMonitorStyle | string | null | undefined): void {
+    this.style = style === 'compact' || style === 'speed' ? style : 'classic';
+    this.applyVisibility();
+  }
+
   private applyVisibility(): void {
     const el = this.dom.root;
     if (!el) return;
     const r = this.resources;
+    el.classList.toggle('style-classic', this.style === 'classic');
+    el.classList.toggle('style-compact', this.style === 'compact');
+    el.classList.toggle('style-speed', this.style === 'speed');
     el.classList.toggle('hide-cpu', r.cpu === false);
     el.classList.toggle('hide-mem', r.mem === false);
     el.classList.toggle('hide-net', r.net === false);

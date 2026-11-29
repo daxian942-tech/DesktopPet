@@ -92,6 +92,18 @@ pub fn default_headphone_mode() -> String {
     "off".to_string()
 }
 
+pub fn default_system_style() -> String {
+    "classic".to_string()
+}
+
+pub fn normalize_system_style(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "compact" => "compact".to_string(),
+        "speed" => "speed".to_string(),
+        _ => "classic".to_string(),
+    }
+}
+
 pub fn normalize_headphone_mode(raw: &str) -> String {
     match raw.trim().to_ascii_lowercase().as_str() {
         "auto" => "auto".to_string(),
@@ -278,6 +290,8 @@ pub struct AppSettings {
     pub system_monitor_enabled: bool,
     #[serde(default = "default_system_monitor_interval")]
     pub system_monitor_interval: u16,
+    #[serde(default = "default_system_style")]
+    pub system_style: String,
     // Per-resource visibility (TrafficMonitor-style "显示设置"). All default
     // on so existing configs keep their current look after upgrade.
     #[serde(default = "default_resource_visible")]
@@ -345,6 +359,7 @@ impl Default for AppSettings {
             companion_typing_semantics: false,
             system_monitor_enabled: true,
             system_monitor_interval: 3,
+            system_style: default_system_style(),
             system_show_cpu: true,
             system_show_mem: true,
             system_show_net: true,

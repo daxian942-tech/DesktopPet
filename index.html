@@ -25,6 +25,16 @@
       </div>
     </div>
 
+    <!-- 右键点击悬浮监控条：样式切换 + 独立参数管理窗口 -->
+    <div id="sys-context-menu" class="sys-context-menu hidden" role="menu" aria-label="系统监控设置">
+      <div class="sys-ctx-title">显示样式</div>
+      <button class="sys-ctx-item active" data-sys-style="classic" type="button" role="menuitemradio">经典双行 <span class="sys-ctx-check">✓</span></button>
+      <button class="sys-ctx-item" data-sys-style="compact" type="button" role="menuitemradio">单行紧凑 <span class="sys-ctx-check">✓</span></button>
+      <button class="sys-ctx-item" data-sys-style="speed" type="button" role="menuitemradio">只看网速 <span class="sys-ctx-check">✓</span></button>
+      <div class="sys-ctx-sep"></div>
+      <button class="sys-ctx-item" data-sys-action="manage" type="button" role="menuitem">管理参数… <span>⚙</span></button>
+    </div>
+
     <!-- 提醒到点：桌宠跑到屏幕中央后弹出的大字提醒 -->
     <div id="reminder-alert" class="reminder-alert hidden" role="alert" aria-live="assertive">
       <span class="ra-icon">⏰</span>
