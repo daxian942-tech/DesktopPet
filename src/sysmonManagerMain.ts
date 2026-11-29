@@ -73,14 +73,20 @@ async function closeManager(): Promise<void> {
   if (closing) return;
   closing = true;
   try {
-    await managerWindow.close();
+    // Prefer the Rust command: auxiliary windows are easy to forget in the
+    // capability whitelist, and a denied close() would silently do nothing.
+    await invoke('close_sysmon_manager');
   } catch (err) {
-    console.error('close sysmon manager failed:', err);
-    // Never leave a borderless window stuck on screen if close is denied.
+    console.error('close_sysmon_manager failed:', err);
     try {
-      await managerWindow.hide();
-    } catch {
-      closing = false;
+      await managerWindow.close();
+    } catch (err2) {
+      console.error('close sysmon manager failed:', err2);
+      try {
+        await managerWindow.hide();
+      } catch {
+        closing = false;
+      }
     }
   }
 }

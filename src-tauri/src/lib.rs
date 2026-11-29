@@ -1346,6 +1346,15 @@ async fn open_sysmon_manager(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Hide the parameter window. Kept as a Rust command so the ✕ button still
+/// works even if the auxiliary window's JS capability set is incomplete.
+#[tauri::command]
+fn close_sysmon_manager(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("sysmon-manager") {
+        let _ = win.hide();
+    }
+}
+
 #[tauri::command]
 fn close_context_menu(app: AppHandle) {
     if let Some(menu_win) = app.get_webview_window("menu") {
@@ -6132,6 +6141,7 @@ pub fn run() {
             update_settings,
             open_context_menu,
             open_sysmon_manager,
+            close_sysmon_manager,
             close_context_menu,
             close_live_capture_window,
             open_tail_picker_from_menu,
