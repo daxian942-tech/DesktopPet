@@ -2063,6 +2063,9 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   cursor: default;
   user-select: none;
 }
+.sys-capsule.hidden {
+  display: none !important;
+}
 /* TrafficMonitor-style: compact text rows, no bars, docked above the pet. */
 .sys-line {
   display: flex;
@@ -2136,6 +2139,9 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   50% { filter: brightness(1.2); }
 }
 /* Right-click menu docked to the floating monitor */
+.sys-context-menu.hidden {
+  display: none !important;
+}
 .sys-context-menu {
   position: fixed;
   z-index: 120;
