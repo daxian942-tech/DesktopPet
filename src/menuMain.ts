@@ -148,10 +148,10 @@ let opacitySliderDragging = false;
 let currentAppVersion = '1.0.4';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
-// When GitHub's REST API answers 403, the footer button becomes a direct
+// When the release API is unavailable, the footer button becomes a direct
 // "open release page" shortcut instead of showing a raw error / Retry.
 let updateCheckDegradedUrl: string | null = null;
-const DESKTOPPET_RELEASES_PAGE = 'https://github.com/daxian942-tech/DesktopPet/releases/latest';
+const DESKTOPPET_RELEASES_PAGE = 'https://gitee.com/wang-yimou/DesktopPet/releases/latest';
 let activeTab: MenuTabId = 'appearance';
 let settingsPatchSeq = 0;
 /** 是否运行在 Tauri 里（bootstrap 里探测后回填），提醒触发等 IPC 要据此判断。 */

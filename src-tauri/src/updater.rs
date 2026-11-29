@@ -3,14 +3,13 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
-// DesktopPet owns its release channel. No upstream mirror: the source of truth
-// is this project's GitHub Releases, so version numbers can never drift back to
-// the original KuroCat 5.x line.
-const REPO_API_LATEST: &str = "https://api.github.com/repos/daxian942-tech/DesktopPet/releases/latest";
-const REPO_RELEASES_PAGE: &str = "https://github.com/daxian942-tech/DesktopPet/releases/latest";
-// Public Atom feed on github.com (not api.github.com): no unauthenticated API
-// quota, so it stays readable when the REST API answers 403 rate-limit / proxy.
-const REPO_RELEASES_ATOM: &str = "https://github.com/daxian942-tech/DesktopPet/releases.atom";
+// DesktopPet owns its release channel. Gitee is the primary source of truth so
+// Chinese users do not need a proxy to check/download updates; GitHub stays as
+// a code mirror only. Version numbers can never drift back to the original
+// KuroCat 5.x line because both hosts point at this repository.
+const REPO_API_LATEST: &str = "https://gitee.com/api/v5/repos/wang-yimou/DesktopPet/releases/latest";
+const REPO_RELEASES_BASE: &str = "https://gitee.com/wang-yimou/DesktopPet/releases";
+const REPO_RELEASES_PAGE: &str = "https://gitee.com/wang-yimou/DesktopPet/releases/latest";
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -58,19 +57,23 @@ pub struct UpdateProgressEvent {
 }
 
 #[derive(Debug, Deserialize)]
-struct GhRelease {
+struct ReleaseInfo {
     tag_name: String,
+    /// Gitee does not return `html_url`; kept optional so a future API change
+    /// or the GitHub mirror still parses.
     html_url: Option<String>,
     body: Option<String>,
     #[serde(default)]
-    assets: Vec<GhAsset>,
+    assets: Vec<ReleaseAsset>,
 }
 
 #[derive(Debug, Deserialize)]
-struct GhAsset {
+struct ReleaseAsset {
     name: String,
     browser_download_url: String,
     size: Option<u64>,
+    /// GitHub returns `digest`; Gitee currently does not, so downloads from
+    /// Gitee fall back to the size/HTTPS checks unless a hash is provided.
     digest: Option<String>,
 }
 
@@ -131,7 +134,7 @@ fn detect_install_kind() -> &'static str {
     }
 }
 
-fn select_asset<'a>(assets: &'a [GhAsset], install_kind: &str) -> Option<&'a GhAsset> {
+fn select_asset<'a>(assets: &'a [ReleaseAsset], install_kind: &str) -> Option<&'a ReleaseAsset> {
     let want_108 = cfg!(feature = "layout-108");
     match install_kind {
         // DesktopPet assets: DesktopPet-setup-v1.0.0.exe / DesktopPet-portable-v1.0.0.exe
@@ -534,13 +537,13 @@ mod winhttp_client {
         };
         if sent == 0 {
             let err = unsafe { GetLastError() };
-            return Err(format!("连接 GitHub 检查更新失败，请检查网络或代理 (错误码 {})", err));
+            return Err(format!("连接 Gitee 检查更新失败，请检查网络或代理 (错误码 {})", err));
         }
 
         let received = unsafe { WinHttpReceiveResponse(request.0, null_mut()) };
         if received == 0 {
             let err = unsafe { GetLastError() };
-            return Err(format!("等待 GitHub 响应失败，请检查网络或代理 (错误码 {})", err));
+            return Err(format!("等待 Gitee 响应失败，请检查网络或代理 (错误码 {})", err));
         }
 
         let mut status_code: u32 = 0;
@@ -622,20 +625,11 @@ fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Resu
 
 #[cfg(windows)]
 fn fetch_latest_release_json() -> Result<String, String> {
-    // Single source of truth: this project's GitHub Releases. No third-party
+    // Single source of truth: this project's Gitee Releases. No third-party
     // mirror — a stale mirror is exactly what surfaced the wrong 5.1.3 version.
     fetch_json_from_url(
         REPO_API_LATEST,
-        Some("Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n"),
-        20_000,
-    )
-}
-
-#[cfg(windows)]
-fn fetch_releases_atom() -> Result<String, String> {
-    fetch_json_from_url(
-        REPO_RELEASES_ATOM,
-        Some("Accept: application/atom+xml\r\n"),
+        Some("Accept: application/json\r\n"),
         20_000,
     )
 }
@@ -683,84 +677,10 @@ fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &s
 
 #[cfg(not(windows))]
 fn fetch_latest_release_json() -> Result<String, String> {
-    fetch_json_from_url(REPO_API_LATEST, "Accept: application/vnd.github+json", "10", "20")
+    fetch_json_from_url(REPO_API_LATEST, "Accept: application/json", "10", "20")
 }
 
-#[cfg(not(windows))]
-fn fetch_releases_atom() -> Result<String, String> {
-    fetch_json_from_url(REPO_RELEASES_ATOM, "Accept: application/atom+xml", "10", "20")
-}
-
-/// Find the first `x.y.z`-shaped token inside arbitrary release titles.
-fn extract_version_token(s: &str) -> Option<String> {
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            let start = i;
-            let mut dots = 0;
-            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') {
-                if bytes[i] == b'.' {
-                    dots += 1;
-                }
-                i += 1;
-            }
-            if dots == 2 {
-                let token = &s[start..i];
-                if parse_semver(token) != (0, 0, 0) {
-                    return Some(token.trim_end_matches('.').to_string());
-                }
-            }
-        } else {
-            i += 1;
-        }
-    }
-    None
-}
-
-/// Extract (version, release page URL) from the first <entry> of a GitHub
-/// releases Atom feed. Deliberately dependency-free: no XML crate is needed
-/// for the tiny, stable shape GitHub emits.
-fn parse_latest_from_atom(xml: &str) -> Option<(String, String)> {
-    let start = xml.find("<entry")?;
-    let rest = &xml[start..];
-    let end = rest.find("</entry>")?;
-    let entry = &rest[..end];
-
-    let mut release_url = String::new();
-    if let Some(p) = entry.find("href=\"") {
-        let tail = &entry[p + 6..];
-        if let Some(e) = tail.find('"') {
-            release_url = tail[..e].trim().to_string();
-        }
-    }
-
-    let mut title = String::new();
-    if let Some(p) = entry.find("<title") {
-        let tail = &entry[p..];
-        if let Some(gt) = tail.find('>') {
-            let text = &tail[gt + 1..];
-            if let Some(e) = text.find('<') {
-                title = text[..e].trim().to_string();
-            }
-        }
-    }
-
-    // Prefer the /tag/vX.Y.Z link; release titles can be free-form prose.
-    let tag = release_url
-        .rfind("/tag/")
-        .map(|p| release_url[p + 5..].trim().to_string())
-        .unwrap_or_default();
-    let version = extract_version_token(&tag)
-        .or_else(|| extract_version_token(&title))
-        .unwrap_or_default();
-    if version.is_empty() {
-        return None;
-    }
-    Some((version, release_url))
-}
-
-/// Build a safe, non-fatal result when GitHub's REST API is unavailable.
+/// Build a safe, non-fatal result when the release API is unavailable.
 /// No downloadUrl: the UI will offer "open release page" instead of trying
 /// to auto-install from an unverified source.
 fn degraded_update_info(latest: Option<(String, String)>) -> UpdateInfo {
@@ -786,12 +706,11 @@ fn degraded_update_info(latest: Option<(String, String)>) -> UpdateInfo {
 }
 
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
-    // GitHub's unauthenticated REST API has a 60 req/h/IP quota and is often
-    // blocked by corporate proxies, both of which surface as HTTP 403. Treat
-    // any API failure as "degraded", never as a user-facing error.
-    let api_release: Option<GhRelease> = fetch_latest_release_json()
+    // Gitee is reachable without a proxy for Chinese users. Any API failure
+    // still degrades to "open the release page" rather than a raw error.
+    let api_release: Option<ReleaseInfo> = fetch_latest_release_json()
         .ok()
-        .and_then(|raw| serde_json::from_str::<GhRelease>(&raw).ok());
+        .and_then(|raw| serde_json::from_str::<ReleaseInfo>(&raw).ok());
 
     if let Some(rel) = api_release {
         let latest_clean = rel
@@ -802,14 +721,15 @@ pub fn check_latest_update() -> Result<UpdateInfo, String> {
         let has_update = is_newer_version(&latest_clean, CURRENT_VERSION);
         let install_kind = detect_install_kind();
         let asset = select_asset(&rel.assets, install_kind);
+        let release_url = rel.html_url.clone().unwrap_or_else(|| {
+            format!("{}/tag/{}", REPO_RELEASES_BASE, rel.tag_name.trim())
+        });
 
         let info = UpdateInfo {
             current_version: CURRENT_VERSION.to_string(),
             latest_version: latest_clean,
             has_update,
-            release_url: rel
-                .html_url
-                .unwrap_or_else(|| REPO_RELEASES_PAGE.to_string()),
+            release_url,
             asset_name: asset.map(|a| a.name.clone()),
             download_url: asset.map(|a| a.browser_download_url.clone()),
             asset_sha256: asset.and_then(|a| extract_sha256(&a.digest)),
@@ -822,12 +742,7 @@ pub fn check_latest_update() -> Result<UpdateInfo, String> {
         return Ok(info);
     }
 
-    // Fallback 1: public Atom feed on github.com (no API quota). It carries
-    // the latest tag but no asset URLs, so the UI offers "open release page".
-    let atom_latest = fetch_releases_atom()
-        .ok()
-        .and_then(|xml| parse_latest_from_atom(&xml));
-    let info = degraded_update_info(atom_latest);
+    let info = degraded_update_info(None);
     store_cached_update_info(&info);
     Ok(info)
 }
@@ -1116,7 +1031,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         return Err("下载 macOS 更新包失败".to_string());
     }
 
-    // Verify SHA-256 if GitHub Release provided a digest
+    // Verify SHA-256 when the release API provides a digest
     if let Some(expected_sha) = info.asset_sha256.as_deref() {
         emit_progress(
             app,
@@ -1298,31 +1213,12 @@ mod tests {
     }
 
     #[test]
-    fn atom_feed_parses_latest_tag_without_api() {
-        let sample = r#"<?xml version="1.0"?>
-<feed xmlns="http://www.w3.org/2005/Atom">
-  <entry>
-    <id>tag:github.com,2008:Repository/123/v1.2.3</id>
-    <title>DesktopPet v1.2.3 修复更新</title>
-    <link type="text/html" rel="alternate" href="https://github.com/daxian942-tech/DesktopPet/releases/tag/v1.2.3" />
-  </entry>
-  <entry>
-    <title>v1.0.2</title>
-    <link href="https://github.com/daxian942-tech/DesktopPet/releases/tag/v1.0.2" />
-  </entry>
-</feed>"#;
-        let (ver, url) = parse_latest_from_atom(sample).expect("first atom entry should parse");
-        assert_eq!(ver, "1.2.3");
-        assert!(url.contains("/releases/tag/v1.2.3"));
-    }
-
-    #[test]
     fn degraded_result_never_exposes_raw_http_error() {
         let info = degraded_update_info(None);
         assert!(info.check_degraded);
         assert!(!info.has_update);
         assert!(info.download_url.is_none());
-        assert!(info.release_url.contains("daxian942-tech/DesktopPet"));
+        assert!(info.release_url.contains("wang-yimou/DesktopPet"));
         assert!(!info.notes_summary.contains("HTTP 403"));
     }
 
@@ -1337,37 +1233,33 @@ mod tests {
     }
 
     #[test]
-    fn desktoppet_release_json_parses_assets_and_digest() {
+    fn gitee_release_json_parses_assets() {
+        // Real Gitee release shape: no html_url / digest / published_at.
         let sample = r#"{
             "tag_name": "v9.9.9",
-            "html_url": "https://github.com/daxian942-tech/DesktopPet/releases/tag/v9.9.9",
+            "name": "DesktopPet v9.9.9",
             "body": "Performance & UX update",
+            "created_at": "2026-11-29T19:00:00+08:00",
             "assets": [
                 {
                     "name": "DesktopPet-setup-v9.9.9.exe",
-                    "browser_download_url": "https://github.com/daxian942-tech/DesktopPet/releases/download/v9.9.9/DesktopPet-setup-v9.9.9.exe",
-                    "size": 2405483,
-                    "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
+                    "browser_download_url": "https://gitee.com/wang-yimou/DesktopPet/releases/download/v9.9.9/DesktopPet-setup-v9.9.9.exe"
                 },
                 {
                     "name": "DesktopPet-portable-v9.9.9.exe",
-                    "browser_download_url": "https://github.com/daxian942-tech/DesktopPet/releases/download/v9.9.9/DesktopPet-portable-v9.9.9.exe",
-                    "size": 5158912,
-                    "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
+                    "browser_download_url": "https://gitee.com/wang-yimou/DesktopPet/releases/download/v9.9.9/DesktopPet-portable-v9.9.9.exe"
                 }
             ]
         }"#;
-        let rel: GhRelease = serde_json::from_str(sample).expect("parse release json");
+        let rel: ReleaseInfo = serde_json::from_str(sample).expect("parse gitee release json");
         assert!(is_newer_version(&rel.tag_name, CURRENT_VERSION));
         let setup = select_asset(&rel.assets, "windows-nsis").expect("select win setup");
         assert_eq!(setup.name, "DesktopPet-setup-v9.9.9.exe");
-        assert!(setup.browser_download_url.contains("daxian942-tech/DesktopPet"));
+        assert!(setup.browser_download_url.contains("wang-yimou/DesktopPet"));
         let portable = select_asset(&rel.assets, "windows-portable").expect("select win portable");
         assert_eq!(portable.name, "DesktopPet-portable-v9.9.9.exe");
-        assert_eq!(
-            extract_sha256(&setup.digest).as_deref(),
-            Some("05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950")
-        );
+        // Gitee has no digest: update check must still succeed without one.
+        assert!(extract_sha256(&setup.digest).is_none());
     }
 
     #[test]
@@ -1393,13 +1285,13 @@ mod tests {
     }
 
     #[test]
-    fn http_url_parser_handles_github_endpoints() {
+    fn http_url_parser_handles_gitee_endpoints() {
         let (https, host, port, path) =
-            parse_http_url("https://api.github.com/repos/daxian942-tech/DesktopPet/releases/latest").unwrap();
+            parse_http_url("https://gitee.com/api/v5/repos/wang-yimou/DesktopPet/releases/latest").unwrap();
         assert!(https);
-        assert_eq!(host, "api.github.com");
+        assert_eq!(host, "gitee.com");
         assert_eq!(port, 443);
-        assert_eq!(path, "/repos/daxian942-tech/DesktopPet/releases/latest");
+        assert_eq!(path, "/api/v5/repos/wang-yimou/DesktopPet/releases/latest");
 
         let (https2, host2, port2, path2) =
             parse_http_url("http://127.0.0.1:8080/dl?v=1").unwrap();
@@ -1410,7 +1302,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires live internet access to GitHub API"]
+    #[ignore = "requires live internet access to Gitee API"]
     fn live_check_latest_update_uses_native_http() {
         let info = check_latest_update().expect("native WinHTTP release check should succeed");
         assert!(!info.latest_version.is_empty());

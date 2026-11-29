@@ -33,7 +33,7 @@ DesktopPet 是一个能常驻桌面的虚拟宠物：透明置顶、会跟随你
 
 ### 直接用现成安装包
 
-到本仓库 [Releases](../../releases) 下载 `DesktopPet-安装包.exe` 或 `DesktopPet-绿色版.exe`。源码仓库里也保留了一份历史构建产物在 `交付产物/`，但**以 Releases 为准**。
+到本仓库 [Releases](../../releases) 下载 `DesktopPet-setup-v1.0.4.exe`（安装版）或 `DesktopPet-portable-v1.0.4.exe`（绿色版）。**Gitee 为主发布渠道，GitHub 为同步镜像**；应用内「检查更新」也走 Gitee，无需代理。源码仓库里保留了一份历史构建产物在 `交付产物/`，但**以 Releases 为准**。
 
 ### 从源码构建
 

@@ -135,7 +135,7 @@ interface UpdateProgressEvent {
 }
 
 const DISMISSED_UPDATE_STORAGE_KEY = 'kurocat_dismissed_update_version';
-const DESKTOPPET_RELEASES_PAGE = 'https://github.com/daxian942-tech/DesktopPet/releases/latest';
+const DESKTOPPET_RELEASES_PAGE = 'https://gitee.com/wang-yimou/DesktopPet/releases/latest';
 
 function loadDismissedVersion(): string | null {
   try {
@@ -1715,7 +1715,7 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
     case 'error': {
       updateBusy = false;
       setUpdateHint('⚠', 'error');
-      // GitHub's unauthenticated API often answers 403 (rate limit / proxy).
+      // Gitee may still answer 403/429 behind a proxy; never surface a raw status code.
       // Never surface the raw status code as if the app itself were broken.
       const blocked = /HTTP\s*(403|429)|Forbidden|rate\s*limit|服务器返回|接口受限/i.test(ev.message);
       showUpdateToast(

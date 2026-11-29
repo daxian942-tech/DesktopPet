@@ -1,0 +1,14 @@
+#!/bin/sh
+# Block any push that would publish rendered video/audio artifacts.
+# Source code for the video pipeline is fine; the renders are not.
+set -eu
+
+bad=$(git -c core.quotePath=false ls-tree -r --name-only HEAD |
+  grep -Ei '\.(mp4|mov|mkv|avi|wav|m4a)$|^交付产物/.*\.mp3$|^交付产物/.*-封面\.png$|^宣传视频/[^/]+/(audio|qa|stills)/' || true)
+
+if [ -n "$bad" ]; then
+  echo "[pre-push] 拒绝推送：提交里仍包含视频/音频渲染产物：" >&2
+  printf '%s\n' "$bad" >&2
+  echo "[pre-push] 请先 git rm --cached 并从 .gitignore 确认排除。" >&2
+  exit 1
+fi
