@@ -277,6 +277,8 @@ const systemMonitor = new SystemMonitor(sysCapsuleEl, {
   onMetrics: (_m, vibe) => {
     engine.setSystemVibe(vibe);
     engine3d?.setSystemVibe(vibe);
+    // Text width changes with values; keep the Rust clickable region in sync.
+    syncSysmonBounds();
   },
   onWarn: (text) => {
     agentCompanion.handleEvent({
@@ -396,6 +398,29 @@ function syncCareQuickbarBounds(): void {
     clamp((right + pad) / w), clamp((bottom + pad) / h),
   ];
   void invoke('set_care_popover_bounds', { bounds }).catch(() => {});
+}
+
+/** Keep the transparent window clickable while the cursor is over the monitor
+ *  text. The Rust hit-test loop otherwise treats the top strip as click-through. */
+function syncSysmonBounds(): void {
+  if (!sysCapsuleEl) return;
+  if (sysCapsuleEl.classList.contains('hidden')) {
+    void invoke('set_sysmon_bounds', { bounds: null }).catch(() => {});
+    return;
+  }
+  const left = sysCapsuleEl.offsetLeft;
+  const top = sysCapsuleEl.offsetTop;
+  const right = left + sysCapsuleEl.offsetWidth;
+  const bottom = top + sysCapsuleEl.offsetHeight;
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  const pad = 6;
+  const clamp = (v: number): number => Math.max(0, Math.min(1, v));
+  const bounds = [
+    clamp((left - pad) / w), clamp((top - pad) / h),
+    clamp((right + pad) / w), clamp((bottom + pad) / h),
+  ];
+  void invoke('set_sysmon_bounds', { bounds }).catch(() => {});
 }
 
 /** Highlight the neediest action so the user knows which button to tap. */
@@ -769,6 +794,7 @@ companion.start();
 
 window.addEventListener('resize', () => {
   engine3d?.resize();
+  syncSysmonBounds();
   if (careQuickbarOpen) placeCareQuickbar();
   syncCareQuickbarBounds();
 });
@@ -1082,6 +1108,7 @@ function syncMenuUI(): void {
     sessionTotal: settings.systemShowSessionTotal !== false,
   });
   syncSysContextMenuUI();
+  syncSysmonBounds();
 
   const btnRestartAdmin = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
   const adminRestartLabel = document.getElementById('admin-restart-label');

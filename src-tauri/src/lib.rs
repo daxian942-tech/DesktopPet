@@ -646,6 +646,8 @@ pub struct AppState {
     tail_picker_bounds: Arc<Mutex<Option<TailPickerBounds>>>,
     /// Normalized [left, top, right, bottom] of the pet-care popover, when visible.
     care_popover_bounds: Arc<Mutex<Option<[f64; 4]>>>,
+    /// Normalized bounds of the floating system-monitor capsule above the pet.
+    sysmon_bounds: Arc<Mutex<Option<[f64; 4]>>>,
     pub menu_creating: Arc<AtomicBool>,
     pub live_creating: Arc<AtomicBool>,
     pub menu_close_gen: Arc<AtomicU64>,
@@ -1397,6 +1399,11 @@ fn set_tail_picker_bounds(state: State<'_, AppState>, bounds: Option<TailPickerB
 #[tauri::command]
 fn set_care_popover_bounds(state: State<'_, AppState>, bounds: Option<[f64; 4]>) {
     *state.care_popover_bounds.lock().unwrap() = bounds;
+}
+
+#[tauri::command]
+fn set_sysmon_bounds(state: State<'_, AppState>, bounds: Option<[f64; 4]>) {
+    *state.sysmon_bounds.lock().unwrap() = bounds;
 }
 
 #[tauri::command]
@@ -4344,6 +4351,7 @@ fn start_hit_test_loop(
 ) {
     let tail_picker_bounds = app.state::<AppState>().tail_picker_bounds.clone();
     let care_popover_bounds = app.state::<AppState>().care_popover_bounds.clone();
+    let sysmon_bounds = app.state::<AppState>().sysmon_bounds.clone();
     let peek_edge_state = app.state::<AppState>().peek_edge.clone();
     std::thread::spawn(move || {
         let mut last_ignore: Option<bool> = None;
@@ -4489,6 +4497,11 @@ fn start_hit_test_loop(
             let care_open = care_bounds.is_some();
             let over_care = inside
                 && care_bounds.map_or(false, |b| {
+                    rx >= b[0] && rx <= b[2] && ry >= b[1] && ry <= b[3]
+                });
+            let sysmon_bounds_snapshot = *sysmon_bounds.lock().unwrap();
+            let over_sysmon = inside
+                && sysmon_bounds_snapshot.map_or(false, |b| {
                     rx >= b[0] && rx <= b[2] && ry >= b[1] && ry <= b[3]
                 });
             #[cfg(windows)]
@@ -4860,6 +4873,7 @@ fn start_hit_test_loop(
                 || over_banner
                 || over_tail_picker
                 || over_care
+                || over_sysmon
             {
                 false
             } else if effective_locked {
@@ -5892,6 +5906,7 @@ pub fn run() {
             menu_open,
             tail_picker_bounds: Arc::new(Mutex::new(None)),
             care_popover_bounds: Arc::new(Mutex::new(None)),
+            sysmon_bounds: Arc::new(Mutex::new(None)),
             menu_creating,
             live_creating: Arc::new(AtomicBool::new(false)),
             menu_close_gen: Arc::new(AtomicU64::new(0)),
@@ -6125,6 +6140,7 @@ pub fn run() {
             set_menu_open,
             set_tail_picker_bounds,
             set_care_popover_bounds,
+            set_sysmon_bounds,
             save_tail_picker_selection,
             set_dragging,
             set_peek_edge,
