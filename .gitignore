@@ -75,3 +75,6 @@ _sysmon_shots/
 宣传视频/*/qa/
 宣传视频/*/stills/
 宣传视频/*/public/
+
+# Gitee Release 上传暂存目录（exe/校验文件不入库）
+_gitee_release/
