@@ -85,10 +85,15 @@ async function closeManager(): Promise<void> {
       try {
         await managerWindow.hide();
       } catch {
+        // keep `closing` set only when every path failed
         closing = false;
+        return;
       }
     }
   }
+  // The window is hidden, not destroyed: it is reused on the next open.
+  // Reset the guard so the second (and every later) close still works.
+  closing = false;
 }
 
 document.getElementById('btn-close')?.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -105,6 +110,8 @@ window.addEventListener('keydown', (e) => {
 void managerWindow.onFocusChanged(({ payload: focused }) => {
   if (focused) {
     hasFocused = true;
+    // Reopened window reuses the same WebView instance; clear any stale guard.
+    closing = false;
     return;
   }
   if (!hasFocused) return;

@@ -1341,6 +1341,19 @@ async fn open_sysmon_manager(app: AppHandle) -> Result<(), String> {
         created
     };
     let _ = manager.set_always_on_top(true);
+
+    // Dock next to the pet (left first, then right, then above) instead of
+    // letting the borderless window appear far away from the cat. Position it
+    // before showing so the user never sees it jump across the screen.
+    if let Some((pet_rect, work_area, sf)) = current_pet_rect_and_monitor(&app) {
+        let mw = (360.0 * sf).round() as i32;
+        let mh = (470.0 * sf).round() as i32;
+        let gap = (12.0 * sf).round() as i32;
+        let pad = (10.0 * sf).round() as i32;
+        let (mx, my) = compute_side_menu_pos(pet_rect, work_area, (mw, mh), gap, pad);
+        let _ = manager.set_position(PhysicalPosition::new(mx, my));
+    }
+
     let _ = manager.show();
     let _ = manager.set_focus();
     Ok(())
