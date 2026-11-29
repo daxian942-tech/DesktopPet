@@ -28,7 +28,7 @@ STATES = [
     ("idle", "?state=idle", (480, 300), "空闲 · 小流量"),
     ("busy", "?state=busy", (480, 300), "下载中 · 8.2M/s"),
     ("hot", "?state=hot", (480, 300), "高负载 + 高速"),
-    ("chart_off", "?state=busy&chart=off", (480, 300), "图表收起 · 只留百分比"),
+    ("text_only", "?state=busy&net=off&total=off", (480, 300), "仅 CPU / 内存文本"),
     ("micro", "?state=busy&micro=1", (480, 300), "小窗口模拟 · 只留百分比"),
 ]
 
@@ -59,7 +59,7 @@ W = CW * COLS
 H = 46 + ROWS * (CH + LABEL_H)
 im = Image.new("RGB", (W, H), "#20242b")
 d = ImageDraw.Draw(im)
-d.text((14, 10), "DesktopPet 系统监控验收 — CPU / 内存 / ↓↑ 实时网速 / 会话累计吊牌（监控条 ×2.4 放大展示）", fill="#ffffff", font=FONT)
+d.text((14, 10), "DesktopPet 系统监控验收 — TrafficMonitor 文本式 CPU / 内存 / ↓↑ 实时网速 / 本次累计吊牌（×2.4 放大）", fill="#ffffff", font=FONT)
 
 for i, (p, label) in enumerate(paths):
     src = Image.open(p).convert("RGB")
@@ -79,10 +79,11 @@ notes = [
     "非回环网卡字节增量 / 实际间隔",
     "→ ↓↑ 实时 B/s + 会话累计",
     "",
-    "前端: 网速行 + 悬挂吊牌",
+    "前端: 纯文本指标行 + 悬挂吊牌",
+    "不再有柱状图 / 图表开关",
     "吊牌呼吸速度随流量加快",
     "vibe.net → 2D/3D 猫尾更活跃",
-    "缩到很小时只留百分比",
+    "缩到很小时只留 CPU / 内存",
 ]
 for j, line in enumerate(notes):
     d.text((x + 24, y + 24 + j * 24), line, fill="#c9d2e0", font=FONT_NOTE)
@@ -94,11 +95,11 @@ print("saved:", target)
 # --- 第二张：TrafficMonitor 风格「显示设置」逐项开关验收 ---
 RESOURCE_STATES = [
     ("res_all", "?state=busy", "全部显示（默认）"),
-    ("res_cpu", "?state=busy&mem=off&net=off&total=off&bars=off", "只显示 CPU"),
-    ("res_mem", "?state=busy&cpu=off&net=off&total=off&bars=off", "只显示内存"),
-    ("res_net", "?state=busy&cpu=off&mem=off&total=off&bars=off", "只显示实时网速"),
-    ("res_total", "?state=busy&cpu=off&mem=off&net=off&bars=off", "只显示累计吊牌"),
-    ("res_chart", "?state=busy&chart=off", "柱状图收起 · 数字/网速/吊牌保留"),
+    ("res_cpu", "?state=busy&mem=off&net=off&total=off", "只显示 CPU"),
+    ("res_mem", "?state=busy&cpu=off&net=off&total=off", "只显示内存"),
+    ("res_net", "?state=busy&cpu=off&mem=off&total=off", "只显示实时网速"),
+    ("res_total", "?state=busy&cpu=off&mem=off&net=off", "只显示本次累计吊牌"),
+    ("res_cpumem", "?state=busy&net=off&total=off", "只显示 CPU + 内存"),
 ]
 res_paths = []
 for key, query, label in RESOURCE_STATES:
@@ -111,7 +112,7 @@ res_im = Image.new("RGB", (W, H), "#20242b")
 res_d = ImageDraw.Draw(res_im)
 res_d.text(
     (14, 10),
-    "DesktopPet 系统监控「显示设置」验收 — CPU / 内存 / 实时网速 / 累计吊牌 / 柱状图 可独立开关（×2.4 放大）",
+    "DesktopPet 系统监控「显示设置」验收 — TrafficMonitor 文本式 CPU / 内存 / 实时网速 / 本次累计可独立开关（×2.4 放大）",
     fill="#ffffff", font=FONT,
 )
 for i, (p, label) in enumerate(res_paths):

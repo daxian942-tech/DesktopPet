@@ -68,7 +68,6 @@ interface AppSettings {
   companionTypingSemantics?: boolean;
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
-  systemChartVisible?: boolean;
   systemShowCpu?: boolean;
   systemShowMem?: boolean;
   systemShowNet?: boolean;
@@ -543,7 +542,6 @@ function syncUI(): void {
   setToggleSwitch('sw-sys-mem', settings.systemShowMem !== false);
   setToggleSwitch('sw-sys-net', settings.systemShowNet !== false);
   setToggleSwitch('sw-sys-total', settings.systemShowSessionTotal !== false);
-  setToggleSwitch('sw-sys-chart', settings.systemChartVisible !== false);
   // Child rows are display-only choices for an active monitor.
   document.querySelectorAll<HTMLButtonElement>('[data-action^="toggle-sys-"]').forEach((btn) => {
     btn.disabled = settings.systemMonitorEnabled === false;
@@ -1046,9 +1044,6 @@ async function bootstrap(): Promise<void> {
           break;
         case 'toggle-sys-total':
           void applySettingsPatch({ systemShowSessionTotal: settings.systemShowSessionTotal === false });
-          break;
-        case 'toggle-sys-chart':
-          void applySettingsPatch({ systemChartVisible: settings.systemChartVisible === false });
           break;
         case 'toggle-companion-bond':
           void applySettingsPatch({ companionBond: !(settings.companionBond !== false) });

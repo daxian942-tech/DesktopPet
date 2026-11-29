@@ -19,10 +19,9 @@
       }
       /* 小窗口模拟：与 style.css 的 media query 同款规则 */
       body.force-micro .sys-capsule { min-width: 0; padding: 2px 6px; }
-      body.force-micro .sys-bars,
-      body.force-micro .sys-net-row,
+      body.force-micro .sys-line-net,
       body.force-micro .sys-pendant { display: none; }
-      body.force-micro .sys-row { font-size: 10px; }
+      body.force-micro .sys-line-metrics { font-size: 10px; gap: 6px; }
       body.force-micro .preview-pet { font-size: 62px; top: 68%; }
       body.force-micro .preview-caption { display: none; }
       .preview-pet {
@@ -44,26 +43,17 @@
     </style>
   </head>
   <body>
-    <div id="sys-capsule" class="sys-capsule" role="status" aria-live="off" title="CPU / 内存 / 网速占用">
-      <div class="sys-row">
-        <span class="sys-ttl">系统</span>
-        <span data-sys-cpu-item><span class="sys-cpu-num" data-sys-cpu-num>0%</span></span>
-        <span class="sys-sep" data-sys-sep>·</span>
-        <span data-sys-mem-item><span class="sys-mem-num" data-sys-mem-num>0%</span></span>
+    <div id="sys-capsule" class="sys-capsule" role="status" aria-live="off" title="CPU / 内存 / 实时网速 / 本次流量">
+      <div class="sys-line sys-line-metrics">
+        <span class="sys-metric" data-sys-cpu-item><span class="sys-key">CPU</span><b class="sys-cpu-num" data-sys-cpu-num>0%</b></span>
+        <span class="sys-metric" data-sys-mem-item><span class="sys-key">内存</span><b class="sys-mem-num" data-sys-mem-num>0%</b></span>
       </div>
-      <div class="sys-net-row" data-sys-net-row>
-        <span class="sys-net-down" data-sys-net-down>↓0</span>
-        <span class="sys-net-up" data-sys-net-up>↑0</span>
-      </div>
-      <div class="sys-bars" data-sys-bars>
-        <div class="sys-bar-track">
-          <div class="sys-bar sys-bar-cpu" data-sys-bar-cpu></div>
-        </div>
-        <div class="sys-bar-track">
-          <div class="sys-bar sys-bar-mem" data-sys-bar-mem></div>
-        </div>
+      <div class="sys-line sys-line-net" data-sys-net-row>
+        <span class="sys-net-down" data-sys-net-down>↓ 0</span>
+        <span class="sys-net-up" data-sys-net-up>↑ 0</span>
       </div>
       <div class="sys-pendant" data-sys-pendant>
+        <span class="sys-pendant-label">本次</span>
         <span class="sys-pendant-down" data-sys-pendant-down>↓ 0 KB</span>
         <span class="sys-pendant-up" data-sys-pendant-up>↑ 0 KB</span>
       </div>

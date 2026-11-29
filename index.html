@@ -9,26 +9,17 @@
     <canvas id="pet-canvas"></canvas>
     <canvas id="pet-canvas-3d" class="hidden"></canvas>
     <div id="agent-bubble" class="agent-bubble hidden" role="status" aria-live="polite"></div>
-    <div id="sys-capsule" class="sys-capsule hidden" role="status" aria-live="off" title="CPU / 内存 / 网速占用">
-      <div class="sys-row">
-        <span class="sys-ttl">系统</span>
-        <span data-sys-cpu-item><span class="sys-cpu-num" data-sys-cpu-num>0%</span></span>
-        <span class="sys-sep" data-sys-sep>·</span>
-        <span data-sys-mem-item><span class="sys-mem-num" data-sys-mem-num>0%</span></span>
+    <div id="sys-capsule" class="sys-capsule hidden" role="status" aria-live="off" title="CPU / 内存 / 实时网速 / 本次流量">
+      <div class="sys-line sys-line-metrics">
+        <span class="sys-metric" data-sys-cpu-item><span class="sys-key">CPU</span><b class="sys-cpu-num" data-sys-cpu-num>0%</b></span>
+        <span class="sys-metric" data-sys-mem-item><span class="sys-key">内存</span><b class="sys-mem-num" data-sys-mem-num>0%</b></span>
       </div>
-      <div class="sys-net-row" data-sys-net-row>
-        <span class="sys-net-down" data-sys-net-down>↓0</span>
-        <span class="sys-net-up" data-sys-net-up>↑0</span>
-      </div>
-      <div class="sys-bars" data-sys-bars>
-        <div class="sys-bar-track">
-          <div class="sys-bar sys-bar-cpu" data-sys-bar-cpu></div>
-        </div>
-        <div class="sys-bar-track">
-          <div class="sys-bar sys-bar-mem" data-sys-bar-mem></div>
-        </div>
+      <div class="sys-line sys-line-net" data-sys-net-row>
+        <span class="sys-net-down" data-sys-net-down>↓ 0</span>
+        <span class="sys-net-up" data-sys-net-up>↑ 0</span>
       </div>
       <div class="sys-pendant" data-sys-pendant>
+        <span class="sys-pendant-label">本次</span>
         <span class="sys-pendant-down" data-sys-pendant-down>↓ 0 KB</span>
         <span class="sys-pendant-up" data-sys-pendant-up>↑ 0 KB</span>
       </div>
@@ -57,9 +48,6 @@
       </button>
       <button class="care-quick-btn" data-care-action="bath" type="button" title="洗澡" aria-label="洗澡">
         <span class="cq-emoji">🛁</span><span class="cq-label">洗澡</span>
-      </button>
-      <button class="care-quick-btn care-quick-btn-chart" data-care-action="toggle-sys-chart" type="button" title="隐藏系统图表" aria-label="隐藏系统图表" aria-pressed="true">
-        <span class="cq-emoji">📊</span><span class="cq-label" data-chart-label>图表</span>
       </button>
     </div>
 

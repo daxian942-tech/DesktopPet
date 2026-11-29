@@ -1,16 +1,59 @@
 "use strict";
 (() => {
-  // KuroCat/src/systemMonitor.ts
+  // src/systemMonitor.ts
+  var DEFAULT_SYSTEM_RESOURCES = {
+    cpu: true,
+    mem: true,
+    net: true,
+    sessionTotal: true
+  };
   var WARN_CPU = 90;
   var WARN_MEM = 92;
   var WARN_COOLDOWN_MS = 6e4;
+  function netActivityFromBps(bps) {
+    if (!Number.isFinite(bps) || bps <= 0) return 0;
+    if (bps < 8e3) return 0.05;
+    if (bps < 64e3) return 0.25;
+    if (bps < 512e3) return 0.45;
+    if (bps < 2e6) return 0.65;
+    if (bps < 16e6) return 0.85;
+    return 1;
+  }
+  function formatSpeed(bps) {
+    if (!Number.isFinite(bps) || bps <= 0) return "0";
+    const kb = bps / 1024;
+    if (kb < 1) return `${Math.round(bps)}B/s`;
+    const mb = kb / 1024;
+    if (mb < 1) return kb >= 100 ? `${Math.round(kb)}K/s` : `${kb.toFixed(1)}K/s`;
+    const gb = mb / 1024;
+    if (gb < 1) return mb >= 100 ? `${Math.round(mb)}M/s` : `${mb.toFixed(1)}M/s`;
+    return `${gb.toFixed(2)}G/s`;
+  }
+  function formatTotal(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
+    const kb = bytes / 1024;
+    if (kb < 1024) return `${Math.round(kb)} KB`;
+    const mb = kb / 1024;
+    if (mb < 1024) return `${mb.toFixed(1)} MB`;
+    return `${(mb / 1024).toFixed(2)} GB`;
+  }
   var SystemMonitor = class {
     dom;
     hooks;
     enabled = true;
-    chartVisible = true;
-    latest = { cpu: 0, memUsed: 0, memTotal: 0, memPct: 0, petRss: 0 };
-    vibe = { cpu: 0, mem: 0 };
+    resources = { ...DEFAULT_SYSTEM_RESOURCES };
+    latest = {
+      cpu: 0,
+      memUsed: 0,
+      memTotal: 0,
+      memPct: 0,
+      petRss: 0,
+      netDownBps: 0,
+      netUpBps: 0,
+      netSessDown: 0,
+      netSessUp: 0
+    };
+    vibe = { cpu: 0, mem: 0, net: 0 };
     lastWarnAt = 0;
     constructor(dom, hooks = {}) {
       if (dom && "root" in dom) {
@@ -21,8 +64,11 @@
           root: root2,
           cpuNum: root2?.querySelector("[data-sys-cpu-num]"),
           memNum: root2?.querySelector("[data-sys-mem-num]"),
-          cpuBar: root2?.querySelector("[data-sys-bar-cpu]"),
-          memBar: root2?.querySelector("[data-sys-bar-mem]")
+          netDown: root2?.querySelector("[data-sys-net-down]"),
+          netUp: root2?.querySelector("[data-sys-net-up]"),
+          pendant: root2?.querySelector("[data-sys-pendant]"),
+          pendantDown: root2?.querySelector("[data-sys-pendant-down]"),
+          pendantUp: root2?.querySelector("[data-sys-pendant-up]")
         };
       }
       this.hooks = hooks;
@@ -32,18 +78,25 @@
       this.dom.root?.classList.toggle("hidden", !enabled);
       document.body.classList.toggle("has-sysmon", enabled);
       if (!enabled) this.dom.root?.classList.remove("is-hot");
-      this.applyChartVisibility();
+      this.applyVisibility();
     }
-    /** Head-bar switch: hide only the two bars, keep the CPU/memory numbers. */
-    setChartVisible(visible) {
-      this.chartVisible = Boolean(visible);
-      this.applyChartVisibility();
+    /** TrafficMonitor-style per-resource switches. Display-only: the pet still
+     * reacts to hidden metrics so turning a row off never changes behavior. */
+    setResources(resources) {
+      this.resources = { ...this.resources, ...resources };
+      this.applyVisibility();
     }
-    getChartVisible() {
-      return this.chartVisible;
+    getResources() {
+      return { ...this.resources };
     }
-    applyChartVisibility() {
-      this.dom.root?.classList.toggle("hide-chart", !this.chartVisible);
+    applyVisibility() {
+      const el = this.dom.root;
+      if (!el) return;
+      const r = this.resources;
+      el.classList.toggle("hide-cpu", r.cpu === false);
+      el.classList.toggle("hide-mem", r.mem === false);
+      el.classList.toggle("hide-net", r.net === false);
+      el.classList.toggle("hide-total", r.sessionTotal === false);
     }
     getLatest() {
       return this.latest;
@@ -58,11 +111,16 @@
         memUsed: Number(raw.memUsed) || 0,
         memTotal: Number(raw.memTotal) || 0,
         memPct: Math.max(0, Math.min(100, Number(raw.memPct) || 0)),
-        petRss: Number(raw.petRss) || 0
+        petRss: Number(raw.petRss) || 0,
+        netDownBps: Math.max(0, Number(raw.netDownBps) || 0),
+        netUpBps: Math.max(0, Number(raw.netUpBps) || 0),
+        netSessDown: Math.max(0, Number(raw.netSessDown) || 0),
+        netSessUp: Math.max(0, Number(raw.netSessUp) || 0)
       };
       this.latest = m2;
       this.vibe.cpu += (m2.cpu / 100 - this.vibe.cpu) * 0.35;
       this.vibe.mem += (m2.memPct / 100 - this.vibe.mem) * 0.35;
+      this.vibe.net += (netActivityFromBps(Math.max(m2.netDownBps, m2.netUpBps)) - this.vibe.net) * 0.4;
       this.render(m2);
       this.hooks.onMetrics?.(m2, this.vibe);
       this.maybeWarn(m2);
@@ -74,8 +132,15 @@
       const mem = Math.round(m2.memPct);
       if (this.dom.cpuNum) this.dom.cpuNum.textContent = `${cpu}%`;
       if (this.dom.memNum) this.dom.memNum.textContent = `${mem}%`;
-      if (this.dom.cpuBar) this.dom.cpuBar.style.height = `${m2.cpu}%`;
-      if (this.dom.memBar) this.dom.memBar.style.height = `${m2.memPct}%`;
+      if (this.dom.netDown) this.dom.netDown.textContent = `\u2193${formatSpeed(m2.netDownBps)}`;
+      if (this.dom.netUp) this.dom.netUp.textContent = `\u2191${formatSpeed(m2.netUpBps)}`;
+      if (this.dom.pendantDown) this.dom.pendantDown.textContent = `\u2193 ${formatTotal(m2.netSessDown)}`;
+      if (this.dom.pendantUp) this.dom.pendantUp.textContent = `\u2191 ${formatTotal(m2.netSessUp)}`;
+      if (this.dom.pendant) {
+        const dur = (4.6 - this.vibe.net * 3.9).toFixed(2);
+        this.dom.pendant.style.setProperty("--net-pulse-dur", `${dur}s`);
+        this.dom.pendant.style.setProperty("--net-glow", this.vibe.net.toFixed(2));
+      }
       el.classList.toggle("is-hot", m2.cpu >= WARN_CPU || m2.memPct >= WARN_MEM);
       el.classList.remove("hidden");
     }
@@ -94,19 +159,21 @@
     }
   };
 
-  // KuroCat/tools/_probe_system.ts
+  // tools/_probe_system.ts
   var root = document.createElement("div");
   root.id = "sys-capsule";
   root.innerHTML = `
-  <div class="sys-row">
-    <span class="sys-ttl">\u7CFB\u7EDF</span>
-    <span class="sys-cpu-num" data-sys-cpu-num>0%</span>
-    <span class="sys-sep">\xB7</span>
-    <span class="sys-mem-num" data-sys-mem-num>0%</span>
+  <div class="sys-line sys-line-metrics">
+    <span class="sys-metric" data-sys-cpu-item><span class="sys-key">CPU</span><b class="sys-cpu-num" data-sys-cpu-num>0%</b></span>
+    <span class="sys-metric" data-sys-mem-item><span class="sys-key">\u5185\u5B58</span><b class="sys-mem-num" data-sys-mem-num>0%</b></span>
   </div>
-  <div class="sys-bars" data-sys-bars>
-    <div class="sys-bar-track"><div class="sys-bar" data-sys-bar-cpu></div></div>
-    <div class="sys-bar-track"><div class="sys-bar" data-sys-bar-mem></div></div>
+  <div class="sys-line sys-line-net" data-sys-net-row>
+    <span class="sys-net-down" data-sys-net-down>\u2193 0</span>
+    <span class="sys-net-up" data-sys-net-up>\u2191 0</span>
+  </div>
+  <div class="sys-pendant" data-sys-pendant>
+    <span class="sys-pendant-down" data-sys-pendant-down>\u2193 0 KB</span>
+    <span class="sys-pendant-up" data-sys-pendant-up>\u2191 0 KB</span>
   </div>
 `;
   document.body.appendChild(root);
@@ -118,22 +185,21 @@
     bodyHasSysmon: document.body.classList.contains("has-sysmon"),
     cpuNum: root.querySelector("[data-sys-cpu-num]")?.textContent,
     memNum: root.querySelector("[data-sys-mem-num]")?.textContent,
-    cpuBar: root.querySelector("[data-sys-bar-cpu]").style.height,
-    memBar: root.querySelector("[data-sys-bar-mem]").style.height,
+    netDown: root.querySelector("[data-sys-net-down]")?.textContent,
     hot: root.classList.contains("is-hot"),
-    hideChart: root.classList.contains("hide-chart"),
+    hideCpu: root.classList.contains("hide-cpu"),
     warns: warns.slice()
   });
   m.handleSample({ cpu: 42, memUsed: 6e9, memTotal: 16e9, memPct: 38, petRss: 5e7 });
   var normal = read();
-  m.setChartVisible(false);
-  var chartHidden = read();
-  m.setChartVisible(true);
+  m.setResources({ cpu: false });
+  var cpuHidden = read();
+  m.setResources({ cpu: true });
   m.handleSample({ cpu: 96, memUsed: 15e9, memTotal: 16e9, memPct: 94, petRss: 5e7 });
   var hot = read();
   m.handleSample({ cpu: 95, memUsed: 15e9, memTotal: 16e9, memPct: 94, petRss: 5e7 });
   var cooldown = { warns: warns.slice() };
   m.setEnabled(false);
   var disabled = read();
-  console.log("PROBE:" + JSON.stringify({ normal, chartHidden, hot, cooldown, disabled }));
+  console.log("PROBE:" + JSON.stringify({ normal, cpuHidden, hot, cooldown, disabled }));
 })();

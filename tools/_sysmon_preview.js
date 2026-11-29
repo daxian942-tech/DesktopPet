@@ -22,12 +22,12 @@
   function formatSpeed(bps) {
     if (!Number.isFinite(bps) || bps <= 0) return "0";
     const kb = bps / 1024;
-    if (kb < 1) return `${Math.round(bps)}B`;
+    if (kb < 1) return `${Math.round(bps)}B/s`;
     const mb = kb / 1024;
-    if (mb < 1) return kb >= 100 ? `${Math.round(kb)}K` : `${kb.toFixed(1)}K`;
+    if (mb < 1) return kb >= 100 ? `${Math.round(kb)}K/s` : `${kb.toFixed(1)}K/s`;
     const gb = mb / 1024;
-    if (gb < 1) return mb >= 100 ? `${Math.round(mb)}M` : `${mb.toFixed(1)}M`;
-    return `${gb.toFixed(2)}G`;
+    if (gb < 1) return mb >= 100 ? `${Math.round(mb)}M/s` : `${mb.toFixed(1)}M/s`;
+    return `${gb.toFixed(2)}G/s`;
   }
   function formatTotal(bytes) {
     if (!Number.isFinite(bytes) || bytes <= 0) return "0 KB";
@@ -41,7 +41,6 @@
     dom;
     hooks;
     enabled = true;
-    chartVisible = true;
     resources = { ...DEFAULT_SYSTEM_RESOURCES };
     latest = {
       cpu: 0,
@@ -65,8 +64,6 @@
           root: root2,
           cpuNum: root2?.querySelector("[data-sys-cpu-num]"),
           memNum: root2?.querySelector("[data-sys-mem-num]"),
-          cpuBar: root2?.querySelector("[data-sys-bar-cpu]"),
-          memBar: root2?.querySelector("[data-sys-bar-mem]"),
           netDown: root2?.querySelector("[data-sys-net-down]"),
           netUp: root2?.querySelector("[data-sys-net-up]"),
           pendant: root2?.querySelector("[data-sys-pendant]"),
@@ -83,14 +80,6 @@
       if (!enabled) this.dom.root?.classList.remove("is-hot");
       this.applyVisibility();
     }
-    /** Head-bar 📊 switch: hide only the CPU/memory bars, keep numeric rows. */
-    setChartVisible(visible) {
-      this.chartVisible = Boolean(visible);
-      this.applyVisibility();
-    }
-    getChartVisible() {
-      return this.chartVisible;
-    }
     /** TrafficMonitor-style per-resource switches. Display-only: the pet still
      * reacts to hidden metrics so turning a row off never changes behavior. */
     setResources(resources) {
@@ -104,7 +93,6 @@
       const el = this.dom.root;
       if (!el) return;
       const r = this.resources;
-      el.classList.toggle("hide-chart", !this.chartVisible);
       el.classList.toggle("hide-cpu", r.cpu === false);
       el.classList.toggle("hide-mem", r.mem === false);
       el.classList.toggle("hide-net", r.net === false);
@@ -144,8 +132,6 @@
       const mem = Math.round(m.memPct);
       if (this.dom.cpuNum) this.dom.cpuNum.textContent = `${cpu}%`;
       if (this.dom.memNum) this.dom.memNum.textContent = `${mem}%`;
-      if (this.dom.cpuBar) this.dom.cpuBar.style.height = `${m.cpu}%`;
-      if (this.dom.memBar) this.dom.memBar.style.height = `${m.memPct}%`;
       if (this.dom.netDown) this.dom.netDown.textContent = `\u2193${formatSpeed(m.netDownBps)}`;
       if (this.dom.netUp) this.dom.netUp.textContent = `\u2191${formatSpeed(m.netUpBps)}`;
       if (this.dom.pendantDown) this.dom.pendantDown.textContent = `\u2193 ${formatTotal(m.netSessDown)}`;
@@ -219,7 +205,6 @@
     monitor.setEnabled(true);
     const sample = SAMPLES[state] || SAMPLES.idle;
     for (let i = 0; i < 10; i += 1) monitor.handleSample(sample);
-    monitor.setChartVisible(params.get("chart") !== "off" && params.get("bars") !== "off");
     monitor.setResources({
       cpu: params.get("cpu") !== "off",
       mem: params.get("mem") !== "off",
@@ -229,16 +214,15 @@
   }
   if (caption) {
     const labels = {
-      idle: "\u7A7A\u95F2 \xB7 \u2193320B/s \u219196B/s \xB7 \u4F1A\u8BDD\u7D2F\u8BA1 2.29 MB",
-      busy: "\u4E0B\u8F7D\u4E2D \xB7 \u21938.2M \u21911.1M \xB7 \u4F1A\u8BDD\u7D2F\u8BA1 1.38 GB",
-      hot: "\u9AD8\u8D1F\u8F7D + \u9AD8\u901F \xB7 CPU 96% / \u5185\u5B58 94% \xB7 \u219340M"
+      idle: "\u7A7A\u95F2 \xB7 \u2193320B/s \u219196B/s \xB7 \u672C\u6B21\u7D2F\u8BA1 2.29 MB",
+      busy: "\u4E0B\u8F7D\u4E2D \xB7 \u21938.2M/s \u21911.1M/s \xB7 \u672C\u6B21\u7D2F\u8BA1 1.38 GB",
+      hot: "\u9AD8\u8D1F\u8F7D + \u9AD8\u901F \xB7 CPU 96% / \u5185\u5B58 94% \xB7 \u219340M/s"
     };
     const hidden = [];
     if (params.get("cpu") === "off") hidden.push("CPU");
     if (params.get("mem") === "off") hidden.push("\u5185\u5B58");
     if (params.get("net") === "off") hidden.push("\u5B9E\u65F6\u7F51\u901F");
     if (params.get("total") === "off") hidden.push("\u7D2F\u8BA1\u540A\u724C");
-    if (params.get("chart") === "off" || params.get("bars") === "off") hidden.push("\u67F1\u72B6\u56FE");
     const extra = hidden.length ? ` \xB7 \u5DF2\u9690\u85CF\uFF1A${hidden.join(" / ")}` : "";
     caption.textContent = (labels[state] || labels.idle) + extra;
   }

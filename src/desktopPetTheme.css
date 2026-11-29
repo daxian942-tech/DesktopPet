@@ -842,10 +842,10 @@ input[type="range"] {
   display: none;
 }
 
-/* 40%-60% scale: three-per-row grid keeps all five buttons inside a 210px window. */
+/* 40%-60% scale: two-per-row grid keeps all four buttons inside a 210px window. */
 .care-quickbar--compact {
   display: grid;
-  grid-template-columns: repeat(3, 38px);
+  grid-template-columns: repeat(2, 38px);
   gap: 4px;
   padding: 5px;
 }
@@ -860,10 +860,10 @@ input[type="range"] {
   font-size: 8px;
 }
 
-/* 20%-30% scale: a compact 3-column grid fits the 100x100 minimum window. */
+/* 20%-30% scale: a 2x2 icon grid fits the 100x100 minimum window. */
 .care-quickbar--micro {
   display: grid;
-  grid-template-columns: repeat(3, 28px);
+  grid-template-columns: repeat(2, 28px);
   gap: 2px;
   padding: 4px;
   border-radius: 14px;
@@ -943,24 +943,6 @@ input[type="range"] {
 @keyframes careQuickPulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(229, 111, 79, 0.34); }
   50% { box-shadow: 0 0 0 7px rgba(229, 111, 79, 0); }
-}
-
-/* Head-bar chart switch: a real on/off button, not just a status icon. */
-.care-quick-btn-chart[aria-pressed="true"] {
-  background: rgba(200, 245, 56, 0.18);
-  border-color: rgba(200, 245, 56, 0.55);
-  color: #4b5b12;
-}
-.care-quick-btn-chart[aria-pressed="false"] {
-  background: rgba(255, 255, 255, 0.55);
-  border-color: rgba(120, 128, 140, 0.32);
-  color: #8a909b;
-}
-.care-quick-btn-chart[aria-pressed="false"] .cq-emoji {
-  filter: grayscale(0.65);
-}
-.care-quick-btn-chart.hidden {
-  display: none;
 }
 
 /* Win7 layered (no backdrop-filter) keeps an opaque surface */

@@ -278,8 +278,6 @@ pub struct AppSettings {
     pub system_monitor_enabled: bool,
     #[serde(default = "default_system_monitor_interval")]
     pub system_monitor_interval: u16,
-    #[serde(default = "default_system_chart_visible")]
-    pub system_chart_visible: bool,
     // Per-resource visibility (TrafficMonitor-style "显示设置"). All default
     // on so existing configs keep their current look after upgrade.
     #[serde(default = "default_resource_visible")]
@@ -298,10 +296,6 @@ fn default_system_monitor_enabled() -> bool {
 
 fn default_system_monitor_interval() -> u16 {
     3
-}
-
-fn default_system_chart_visible() -> bool {
-    true
 }
 
 fn default_resource_visible() -> bool {
@@ -351,7 +345,6 @@ impl Default for AppSettings {
             companion_typing_semantics: false,
             system_monitor_enabled: true,
             system_monitor_interval: 3,
-            system_chart_visible: true,
             system_show_cpu: true,
             system_show_mem: true,
             system_show_net: true,

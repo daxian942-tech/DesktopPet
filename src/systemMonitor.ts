@@ -2,8 +2,8 @@
  * DesktopPet system monitor (CPU + memory + network speed).
  *
  * Receives samples from the Rust `kuro-system-metrics` event and renders a
- * tiny always-on capsule near the pet: percent row + net row (↓/↑ speed) +
- * bars, plus a dangling "pendant" tag showing session cumulative traffic.
+ * tiny always-on text stack near the pet: CPU/memory row + net row (↓/↑ speed),
+ * plus a dangling "pendant" tag showing session cumulative traffic. No charts.
  * When a metric crosses a threshold it asks the companion bubble system for
  * one short line, with a cooldown so it never spams. Also exposes the latest
  * sample to the 3D/2D engines so the pet can react physically (see
@@ -66,16 +66,16 @@ function netActivityFromBps(bps: number): number {
   return 1;
 }
 
-/** Compact speed label: 0 / 35K / 1.2M / 3.4G (bytes per second). */
+/** Compact speed label: 0 / 35K/s / 1.2M/s / 3.4G/s (bytes per second). */
 function formatSpeed(bps: number): string {
   if (!Number.isFinite(bps) || bps <= 0) return '0';
   const kb = bps / 1024;
-  if (kb < 1) return `${Math.round(bps)}B`;
+  if (kb < 1) return `${Math.round(bps)}B/s`;
   const mb = kb / 1024;
-  if (mb < 1) return kb >= 100 ? `${Math.round(kb)}K` : `${kb.toFixed(1)}K`;
+  if (mb < 1) return kb >= 100 ? `${Math.round(kb)}K/s` : `${kb.toFixed(1)}K/s`;
   const gb = mb / 1024;
-  if (gb < 1) return mb >= 100 ? `${Math.round(mb)}M` : `${mb.toFixed(1)}M`;
-  return `${gb.toFixed(2)}G`;
+  if (gb < 1) return mb >= 100 ? `${Math.round(mb)}M/s` : `${mb.toFixed(1)}M/s`;
+  return `${gb.toFixed(2)}G/s`;
 }
 
 /** Session total label: 0 KB / 12.3 MB / 1.42 GB. */
@@ -92,8 +92,6 @@ export interface SystemMonitorDom {
   root: HTMLElement | null;
   cpuNum?: HTMLElement | null;
   memNum?: HTMLElement | null;
-  cpuBar?: HTMLElement | null;
-  memBar?: HTMLElement | null;
   netDown?: HTMLElement | null;
   netUp?: HTMLElement | null;
   pendant?: HTMLElement | null;
@@ -105,7 +103,6 @@ export class SystemMonitor {
   private dom: SystemMonitorDom;
   private hooks: SystemMonitorHooks;
   private enabled = true;
-  private chartVisible = true;
   private resources: SystemResources = { ...DEFAULT_SYSTEM_RESOURCES };
   private latest: SystemMetrics = {
     cpu: 0, memUsed: 0, memTotal: 0, memPct: 0, petRss: 0,
@@ -123,8 +120,6 @@ export class SystemMonitor {
         root,
         cpuNum: root?.querySelector<HTMLElement>('[data-sys-cpu-num]'),
         memNum: root?.querySelector<HTMLElement>('[data-sys-mem-num]'),
-        cpuBar: root?.querySelector<HTMLElement>('[data-sys-bar-cpu]'),
-        memBar: root?.querySelector<HTMLElement>('[data-sys-bar-mem]'),
         netDown: root?.querySelector<HTMLElement>('[data-sys-net-down]'),
         netUp: root?.querySelector<HTMLElement>('[data-sys-net-up]'),
         pendant: root?.querySelector<HTMLElement>('[data-sys-pendant]'),
@@ -143,16 +138,6 @@ export class SystemMonitor {
     this.applyVisibility();
   }
 
-  /** Head-bar 📊 switch: hide only the CPU/memory bars, keep numeric rows. */
-  setChartVisible(visible: boolean): void {
-    this.chartVisible = Boolean(visible);
-    this.applyVisibility();
-  }
-
-  getChartVisible(): boolean {
-    return this.chartVisible;
-  }
-
   /** TrafficMonitor-style per-resource switches. Display-only: the pet still
    * reacts to hidden metrics so turning a row off never changes behavior. */
   setResources(resources: Partial<SystemResources>): void {
@@ -168,7 +153,6 @@ export class SystemMonitor {
     const el = this.dom.root;
     if (!el) return;
     const r = this.resources;
-    el.classList.toggle('hide-chart', !this.chartVisible);
     el.classList.toggle('hide-cpu', r.cpu === false);
     el.classList.toggle('hide-mem', r.mem === false);
     el.classList.toggle('hide-net', r.net === false);
@@ -216,8 +200,6 @@ export class SystemMonitor {
     const mem = Math.round(m.memPct);
     if (this.dom.cpuNum) this.dom.cpuNum.textContent = `${cpu}%`;
     if (this.dom.memNum) this.dom.memNum.textContent = `${mem}%`;
-    if (this.dom.cpuBar) this.dom.cpuBar.style.height = `${m.cpu}%`;
-    if (this.dom.memBar) this.dom.memBar.style.height = `${m.memPct}%`;
     if (this.dom.netDown) this.dom.netDown.textContent = `↓${formatSpeed(m.netDownBps)}`;
     if (this.dom.netUp) this.dom.netUp.textContent = `↑${formatSpeed(m.netUpBps)}`;
     if (this.dom.pendantDown) this.dom.pendantDown.textContent = `↓ ${formatTotal(m.netSessDown)}`;

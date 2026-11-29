@@ -2055,46 +2055,40 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   left: 50%;
   transform: translateX(-50%);
   z-index: 44;
-  min-width: 112px;
-  padding: 2px 8px 4px;
+  min-width: 96px;
+  padding: 2px 8px 3px;
   color: #f2f4f8;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.8);
   pointer-events: none;
   user-select: none;
 }
-.sys-row {
+/* TrafficMonitor-style: compact text rows, no bars, docked above the pet. */
+.sys-line {
   display: flex;
   align-items: baseline;
   justify-content: center;
-  gap: 3px;
+  gap: 9px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sys-line-metrics {
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: 0.1px;
-  white-space: nowrap;
 }
-.sys-ttl { color: #c6ccd8; font-size: 9.5px; }
-.sys-cpu-num { color: #ff9b70; font-variant-numeric: tabular-nums; }
-.sys-mem-num { color: #8ec2ff; font-variant-numeric: tabular-nums; }
-.sys-sep { color: #aab0bd; }
-.sys-bars {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-  margin-top: 3px;
-}
-/* TrafficMonitor-style live up/down speeds */
-.sys-net-row {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
+.sys-metric { display: inline-flex; align-items: baseline; gap: 3px; }
+.sys-key { color: #c6ccd8; font-size: 9.5px; font-weight: 500; }
+.sys-cpu-num { color: #ff9b70; font-weight: 700; }
+.sys-mem-num { color: #8ec2ff; font-weight: 700; }
+.sys-capsule.is-hot .sys-cpu-num { color: #ff5a3c; }
+.sys-line-net {
   margin-top: 1px;
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1.25;
+  gap: 12px;
   letter-spacing: 0.1px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
 }
 .sys-net-down { color: #84e6b6; }
 .sys-net-up { color: #ffd08a; }
@@ -2133,54 +2127,26 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   height: 6px;
   background: rgba(255, 255, 255, 0.38);
 }
+.sys-pendant-label { color: #aab2c0; font-size: 8.5px; font-weight: 500; }
 .sys-pendant-down { color: #8fe8bb; }
 .sys-pendant-up { color: #ffd592; }
 @keyframes sys-net-breathe {
   0%, 100% { filter: brightness(0.88); }
   50% { filter: brightness(1.2); }
 }
-.sys-capsule.hide-chart {
-  padding-bottom: 2px;
-}
 /* 资源显示开关：只影响可视化，不影响猫的负载反应 */
-.sys-capsule.hide-chart .sys-bars,
-.sys-capsule.hide-bars .sys-bars,
 .sys-capsule.hide-cpu [data-sys-cpu-item],
 .sys-capsule.hide-mem [data-sys-mem-item],
-.sys-capsule.hide-net .sys-net-row,
+.sys-capsule.hide-net .sys-line-net,
 .sys-capsule.hide-total .sys-pendant {
   display: none;
 }
-/* 只显示 CPU 或只显示内存时，中间的点号没有意义 */
-.sys-capsule.hide-cpu [data-sys-sep],
-.sys-capsule.hide-mem [data-sys-sep] {
-  display: none;
-}
-.sys-bar-track {
-  width: 26px;
-  height: 22px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.13);
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.35);
-  display: flex;
-  align-items: flex-end;
-  overflow: hidden;
-}
-.sys-bar {
-  width: 100%;
-  height: 0%;
-  border-radius: 2px 2px 0 0;
-  transition: height 400ms ease;
-}
-.sys-bar-cpu { background: #ff8a5b; }
-.sys-bar-mem { background: #5ba3f5; }
-.sys-capsule.is-hot .sys-ttl { color: #ffc0a0; }
-.sys-capsule.is-hot .sys-bar-cpu { background: #ff5a3c; }
-/* 窗口过小：收起柱状图 / 网速行 / 吊牌，只留一行数字 */
+/* 窗口过小：只留紧凑数字，网速行 / 吊牌收起 */
 @media (max-width: 209px), (max-height: 119px) {
   .sys-capsule { min-width: 0; padding: 2px 6px; }
-  .sys-bars, .sys-net-row, .sys-pendant { display: none; }
-  .sys-row { font-size: 10px; }
+  .sys-line-net, .sys-pendant { display: none; }
+  .sys-line-metrics { font-size: 10px; gap: 6px; }
+  .sys-key { font-size: 9px; }
 }
 /* 气泡下移一层，给正上方监控条让位 */
 body.has-sysmon .agent-bubble { top: 64px; }
