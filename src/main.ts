@@ -418,17 +418,17 @@ function syncSysmonBounds(): void {
     void invoke('set_sysmon_bounds', { bounds: null }).catch(() => {});
     return;
   }
-  const left = sysCapsuleEl.offsetLeft;
-  const top = sysCapsuleEl.offsetTop;
-  const right = left + sysCapsuleEl.offsetWidth;
-  const bottom = top + sysCapsuleEl.offsetHeight;
+  // getBoundingClientRect includes the `translateX(-50%)` transform; offsetLeft
+  // does not, which shifted the registered hit rect right by half the capsule
+  // width and left only the right half clickable.
+  const rect = sysCapsuleEl.getBoundingClientRect();
   const w = window.innerWidth || 1;
   const h = window.innerHeight || 1;
   const pad = 6;
   const clamp = (v: number): number => Math.max(0, Math.min(1, v));
   const bounds = [
-    clamp((left - pad) / w), clamp((top - pad) / h),
-    clamp((right + pad) / w), clamp((bottom + pad) / h),
+    clamp((rect.left - pad) / w), clamp((rect.top - pad) / h),
+    clamp((rect.right + pad) / w), clamp((rect.bottom + pad) / h),
   ];
   void invoke('set_sysmon_bounds', { bounds }).catch(() => {});
 }
