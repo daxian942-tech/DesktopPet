@@ -65,8 +65,44 @@ async function patch(next: Partial<Settings>): Promise<void> {
   }
 }
 
-document.getElementById('btn-close')?.addEventListener('click', () => {
-  void getCurrentWindow().close();
+const managerWindow = getCurrentWindow();
+let closing = false;
+let hasFocused = false;
+
+async function closeManager(): Promise<void> {
+  if (closing) return;
+  closing = true;
+  try {
+    await managerWindow.close();
+  } catch (err) {
+    console.error('close sysmon manager failed:', err);
+    // Never leave a borderless window stuck on screen if close is denied.
+    try {
+      await managerWindow.hide();
+    } catch {
+      closing = false;
+    }
+  }
+}
+
+document.getElementById('btn-close')?.addEventListener('mousedown', (e) => e.stopPropagation());
+document.getElementById('btn-close')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  void closeManager();
+});
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') void closeManager();
+});
+// A borderless tool window has no title bar: clicking anywhere outside it
+// (another app, the desktop) should dismiss it like a popover.
+void managerWindow.onFocusChanged(({ payload: focused }) => {
+  if (focused) {
+    hasFocused = true;
+    return;
+  }
+  if (!hasFocused) return;
+  window.setTimeout(() => void closeManager(), 120);
 });
 
 document.getElementById('btn-reset')?.addEventListener('click', () => {
