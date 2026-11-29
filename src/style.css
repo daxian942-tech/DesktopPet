@@ -2060,8 +2060,16 @@ html.win7-ulw-mode .scheme-a-menu #collar-row {
   color: #f2f4f8;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 2px rgba(0, 0, 0, 0.8);
   pointer-events: auto;
-  cursor: default;
+  /* The whole strip is a clickable affordance: right-click opens the style
+     menu, left-click still forwards to the pet underneath. */
+  cursor: pointer;
+  border-radius: 8px;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
   user-select: none;
+}
+.sys-capsule:hover {
+  background: rgba(255, 255, 255, 0.07);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.10), 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 .sys-capsule.hidden {
   display: none !important;
