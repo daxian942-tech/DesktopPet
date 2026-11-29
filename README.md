@@ -10,6 +10,11 @@
     <img src="https://img.shields.io/badge/license-MIT-green?style=flat-square" alt="MIT License" />
     <img src="https://img.shields.io/badge/Stack-Tauri%20v2%20%7C%20Rust%20%7C%20Three.js-818cf8?style=flat-square" alt="Tech Stack" />
   </p>
+  <p>
+    <a href="https://gitee.com/wang-yimou/DesktopPet">Gitee 主仓库</a>
+    ·
+    <a href="https://github.com/daxian942-tech/DesktopPet">GitHub 镜像</a>
+  </p>
 </div>
 
 ## 这是什么
