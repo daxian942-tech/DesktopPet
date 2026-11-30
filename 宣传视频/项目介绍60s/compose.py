@@ -1,9 +1,9 @@
-"""项目介绍 60 秒竖屏成片：真实截图 + 中文旁白字幕 + 下载引导卡。"""
+"""项目介绍 60 秒竖屏成片：产品宣传片风格 · 生成图 + 现成角色图 + 中文旁白字幕。"""
 from pathlib import Path
 import json
+import math
 import subprocess
 
-import numpy as np
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 HERE = Path(__file__).resolve().parent
@@ -18,13 +18,15 @@ SEGS = TIMING["segments"]
 TOTAL = TIMING["totalSec"]
 N = int(TOTAL * FPS)
 
-INK = (240, 246, 252)
-SOFT = (150, 166, 188)
-ACCENT = (200, 245, 56)
-DARK = (14, 17, 23)
-PANEL = (26, 30, 40)
+INK = (245, 250, 255)
+SOFT = (158, 176, 198)
+ACCENT = (190, 240, 60)
+DARK = (8, 11, 16)
+DIM = (58, 72, 90)
 
 FONTS = {}
+
+
 def font(size, bold=False):
     key = (size, bold)
     if key not in FONTS:
@@ -32,25 +34,23 @@ def font(size, bold=False):
         FONTS[key] = ImageFont.truetype(path, size)
     return FONTS[key]
 
+
 def clamp(x, a=0.0, b=1.0):
     return max(a, min(b, x))
 
+
 def ease(x):
     x = clamp(x)
-    return x*x*(3-2*x)
+    return x * x * (3 - 2 * x)
 
-# 每句配图：真实项目截图
-IMAGES = [
-    ROOT / "交付产物/DesktopPet-下载页-主视觉.png",          # 0 开场：键盘猫热点
-    ROOT / "交付产物/DesktopPet-下载页-主视觉.png",          # 1 vibecoding 项目
-    ROOT / "交付产物/2D与3D风格统一验收.png",                # 2 升级优化
-    ROOT / "交付产物/DesktopPet-桌面养猫-封面.jpg",          # 3 打字/跳/照顾
-    ROOT / "交付产物/DesktopPet-系统监控新功能-封面.png",    # 4 系统监控
-    ROOT / "交付产物/动作验收-六只IP.png",                   # 5 12 只动物
-    ROOT / "交付产物/奶娃-吞文件特效预览.png",               # 6 奶娃吞文件
-    ROOT / "交付产物/DesktopPet-监控图-奶娃.png",            # 7 免费持续更新
-    None,                                                    # 8 下载引导卡
-]
+
+# ---- 素材：黑猫为本次生成图（裁掉右下角水印），奶蛙/双角色为工程现成图 ----
+GEN = HERE / "generated"
+CAT_KEYBOARD = GEN / "cat_keyboard.png"
+CAT_MONITOR = GEN / "cat_monitor.png"
+CAT_WAVE = GEN / "cat_wave.png"
+FROG_CARD = ROOT / "交付产物/DesktopPet-监控图-奶娃.png"
+DUO = ROOT / "交付产物/DesktopPet-下载页-主视觉.png"
 
 TITLES = [
     "键盘猫咪火了",
@@ -58,142 +58,213 @@ TITLES = [
     "不是照搬，是升级",
     "会打字，也会撒娇",
     "头顶实时监控",
-    "十二只动物 + 奶娃",
-    "奶娃会吃文件",
+    "黑猫之外，还有奶蛙",
+    "奶蛙也会打字监控",
     "完全免费 · 持续更新",
     "现在就下载",
 ]
 
-def load_cover(path, box=(1080, 1060)):
-    """裁一张图铺满上半区（保持比例，居中裁切）。"""
-    im = Image.open(path).convert("RGB")
-    bw, bh = box
+
+def cover_image(im):
+    """居中裁切铺满 1080x1920。"""
     sw, sh = im.size
-    scale = max(bw/sw, bh/sh)
-    nw, nh = int(sw*scale), int(sh*scale)
+    scale = max(W / sw, H / sh)
+    nw, nh = int(sw * scale) + 1, int(sh * scale) + 1
     im = im.resize((nw, nh), Image.LANCZOS)
-    x = (nw-bw)//2; y = (nh-bh)//2
-    return im.crop((x, y, x+bw, y+bh))
+    x, y = (nw - W) // 2, (nh - H) // 2
+    return im.crop((x, y, x + W, y + H))
 
-COVERS = [load_cover(p) if p else None for p in IMAGES]
 
-def rounded_mask(size, radius):
-    m = Image.new("L", size, 0)
-    ImageDraw.Draw(m).rounded_rectangle((0,0,size[0]-1,size[1]-1), radius=radius, fill=255)
-    return m
+def load_cat(path):
+    im = Image.open(path).convert("RGB")
+    return cover_image(im.crop((0, 0, im.width, im.height - 100)))
 
-def draw_download_card(d):
-    """最后一帧的下载引导卡。"""
-    cx = W//2
-    d.rounded_rectangle((90, 620, W-90, 1500), radius=40, fill=PANEL, outline=(70, 90, 60), width=4)
-    d.text((cx, 700), "DesktopPet", font=font(96, True), fill=INK, anchor="mm")
-    d.text((cx, 790), "让桌面热闹起来", font=font(46), fill=ACCENT, anchor="mm")
-    d.text((cx, 900), "完全免费 · 持续更新", font=font(40), fill=SOFT, anchor="mm")
-    # 下载按钮
-    d.rounded_rectangle((230, 1010, W-230, 1130), radius=32, fill=ACCENT)
-    d.text((cx, 1070), "安装版 EXE  ↓", font=font(46, True), fill=(24,32,10), anchor="mm")
-    d.rounded_rectangle((230, 1160, W-230, 1280), radius=32, fill=(44, 52, 66))
-    d.text((cx, 1220), "绿色版 EXE  ↓", font=font(46, True), fill=INK, anchor="mm")
-    d.text((cx, 1370), "desktoppet-download-00048.app.workbuddy.host",
-           font=font(34), fill=SOFT, anchor="mm")
-    d.text((cx, 1430), "或搜索 GitHub: daxian942-tech/DesktopPet",
-           font=font(26), fill=(110, 128, 150), anchor="mm")
+
+def load_frog():
+    im = Image.open(FROG_CARD).convert("RGB")
+    # 去掉上下文字条，只保留奶蛙 + 监控条 + 键盘
+    return cover_image(im.crop((25, 82, 635, 660)))
+
+
+BASE = [
+    load_cat(CAT_KEYBOARD),   # 0 键盘猫热点
+    load_cat(CAT_WAVE),       # 1 vibe coding 桌宠
+    load_cat(CAT_MONITOR),    # 2 升级优化
+    load_cat(CAT_KEYBOARD),   # 3 打字互动
+    load_cat(CAT_MONITOR),    # 4 系统监控
+    load_frog(),              # 5 奶蛙出场
+    load_frog(),              # 6 奶蛙打字监控
+    load_cat(CAT_WAVE),       # 7 免费持续更新
+    load_cat(CAT_KEYBOARD),   # 8 结尾卡背景
+]
+
+# 底部压暗遮罩：保证大字和小字都清晰
+SHADE_ALPHA = Image.new("L", (W, H), 0)
+_sd = ImageDraw.Draw(SHADE_ALPHA)
+for _y in range(H):
+    _a = int(38 + 205 * clamp((_y - 520) / (H - 520)) ** 1.35)
+    _sd.line([(0, _y), (W, _y)], fill=_a)
+SHADE = Image.new("RGB", (W, H), DARK)
+
+# 结尾下载卡：只取现成双角色主视觉的角色卡片区，避开原图大标题，压暗 + 轻模糊
+_duo = Image.open(DUO).convert("RGB")
+_duo = _duo.crop((100, 180, 1500, 910))
+CARD = cover_image(_duo).filter(ImageFilter.GaussianBlur(6))
+CARD = Image.blend(CARD, Image.new("RGB", (W, H), DARK), 0.80)
+
+
+def wrap(draw, text, fnt, max_width):
+    lines, cur = [], ""
+    for ch in text:
+        test = cur + ch
+        if draw.textbbox((0, 0), test, font=fnt)[2] > max_width and cur:
+            lines.append(cur)
+            cur = ch
+        else:
+            cur = test
+    if cur:
+        lines.append(cur)
+    return lines
+
+
+def draw_brand(d, idx=None):
+    d.ellipse((72, 94, 88, 110), fill=ACCENT)
+    d.text((108, 102), "D E S K T O P E T", font=font(27, True),
+           fill=(222, 236, 246, 235), anchor="lm")
+    if idx is not None:
+        d.text((W - 72, 102), f"{idx + 1:02d} / 09", font=font(27),
+               fill=SOFT + (220,), anchor="rm")
+    d.rectangle((72, 156, 196, 160), fill=ACCENT)
+
+
+def make_text_layer(idx):
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    draw_brand(d, idx)
+
+    title = TITLES[idx]
+    d.text((70, 1248), title, font=font(74, True), fill=(0, 0, 0, 170), anchor="lm")
+    d.text((68, 1240), title, font=font(74, True), fill=INK + (255,), anchor="lm")
+
+    lines = wrap(d, SEGS[idx]["text"], font(42), W - 145)
+    for li, line in enumerate(lines[:3]):
+        d.text((70, 1372 + li * 64), line, font=font(42),
+               fill=(218, 230, 242, 255), anchor="lm")
+
+    n = len(SEGS)
+    sw, gap = 88, 12
+    x0 = (W - (n * sw + (n - 1) * gap)) // 2
+    for i in range(n):
+        x = x0 + i * (sw + gap)
+        col = ACCENT + (255,) if i == idx else DIM + (210,)
+        d.rounded_rectangle((x, 1826, x + sw, 1834), radius=4, fill=col)
+    return layer
+
+
+TEXT_LAYERS = [make_text_layer(i) for i in range(len(SEGS))]
+
+
+def make_card():
+    img = CARD.copy()
+    d = ImageDraw.Draw(img)
+    draw_brand(d)
+
+    d.rounded_rectangle((368, 396, 712, 456), radius=30, outline=ACCENT, width=3)
+    d.text((540, 426), "DESKTPET · 桌面宠物", font=font(28, True),
+           fill=ACCENT, anchor="mm")
+
+    d.text((540, 620), "DesktopPet", font=font(108, True), fill=INK, anchor="mm")
+    d.text((540, 760), "让桌面热闹起来", font=font(54, True), fill=ACCENT, anchor="mm")
+    d.text((540, 860), "完全免费 · 持续更新", font=font(38), fill=SOFT, anchor="mm")
+
+    d.rounded_rectangle((210, 1020, 870, 1160), radius=34, fill=ACCENT)
+    d.text((540, 1090), "安装版 EXE  ↓", font=font(48, True), fill=(18, 26, 8), anchor="mm")
+    d.rounded_rectangle((210, 1200, 870, 1340), radius=34,
+                        fill=(38, 48, 62), outline=(86, 104, 124), width=2)
+    d.text((540, 1270), "绿色版 EXE  ↓", font=font(48, True), fill=INK, anchor="mm")
+
+    d.text((540, 1452), "desktoppet-download-00048.app.workbuddy.host",
+           font=font(34), fill=(214, 228, 240), anchor="mm")
+    d.text((540, 1520), "GitHub: daxian942-tech/DesktopPet",
+           font=font(27), fill=SOFT, anchor="mm")
+    d.text((540, 1660), "键盘猫 · 实时监控 · 奶蛙", font=font(30), fill=SOFT, anchor="mm")
+    return img
+
+
+CARD_IMG = make_card()
+
+
+def scene_at(t):
+    idx = 0
+    for i, s in enumerate(SEGS):
+        if t >= s["start"]:
+            idx = i
+        else:
+            break
+    return idx
+
 
 def render_frame(t):
-    img = Image.new("RGB", (W, H), DARK)
-    d = ImageDraw.Draw(img)
-    # 当前句
-    idx = len(SEGS)-1
-    for i, s in enumerate(SEGS):
-        if s["start"] <= t < s["end"]:
-            idx = i; break
+    idx = scene_at(t)
+    seg = SEGS[idx]
+    span = max(0.01, seg["end"] - seg["start"])
+    local = clamp((t - seg["start"]) / span, 0.0, 1.6)
+
+    # 缓慢推近 + 轻微平移
+    zoom = 1.02 + 0.075 * min(1.0, local)
+    cw, ch = int(W / zoom), int(H / zoom)
+    x0 = int((W - cw) * (0.35 + 0.30 * min(1.0, local)))
+    y0 = int((H - ch) * (0.55 - 0.18 * min(1.0, local)))
+    bg = BASE[idx].crop((x0, y0, x0 + cw, y0 + ch)).resize((W, H), Image.LANCZOS)
+    if idx > 0 and local < 0.5:
+        bg = Image.blend(BASE[idx - 1], bg, ease(local / 0.5))
+
+    img = bg.copy()
+    img.paste(SHADE, (0, 0), SHADE_ALPHA)
+
+    # 转场扫光
+    if idx > 0 and local < 0.45:
+        p = local / 0.45
+        sweep = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(sweep)
+        x = int(-620 + p * 2300)
+        sd.polygon([(x, 0), (x + 200, 0), (x + 780, H), (x + 580, H)],
+                   fill=(190, 240, 60, 24))
+        img.paste(sweep, (0, 0), sweep.getchannel("A"))
+
+    if idx < len(SEGS) - 1:
+        ta = ease(clamp(local / 0.35))
+        layer = TEXT_LAYERS[idx]
+        if ta < 1.0:
+            layer = layer.copy()
+            layer.putalpha(layer.getchannel("A").point(lambda a: int(a * ta)))
+        img.paste(layer, (0, 0), layer.getchannel("A"))
     else:
-        if t < SEGS[0]["start"]: idx = 0
-
-    # 上半区截图
-    if idx < len(COVERS) and COVERS[idx] is not None:
-        cover = COVERS[idx]
-        # 轻微 Ken Burns 推拉
-        local = clamp((t - SEGS[idx]["start"]) / max(0.01, SEGS[idx]["end"]-SEGS[idx]["start"]))
-        zoom = 1.0 + 0.05*local
-        cw, ch = cover.size
-        nw, nh = int(cw*zoom), int(ch*zoom)
-        cz = cover.resize((nw, nh), Image.LANCZOS)
-        x = (nw-W)//2; y = (nh-1060)//2
-        img.paste(cz.crop((x, y, x+W, y+1060)), (0, 0))
-        # 底部渐隐
-        grad = Image.new("L", (W, 220), 0)
-        gd = ImageDraw.Draw(grad)
-        for yy in range(220):
-            gd.line([(0,yy),(W,yy)], fill=int(255*(1-yy/220)))
-        fade = Image.new("RGB", (W,220), DARK)
-        img.paste(fade, (0, 840), grad)
-
-    # 标题条
-    d.rounded_rectangle((60, 1060, W-60, 1170), radius=26, fill=(30,36,46))
-    d.rectangle((60, 1060, 72, 1170), fill=ACCENT)
-    d.text((104, 1115), TITLES[idx], font=font(50, True), fill=INK, anchor="lm")
-
-    # 字幕
-    if idx < len(SEGS):
-        text = SEGS[idx]["text"]
-        # 换行
-        words = text
-        maxw = W-120
-        lines = []
-        cur = ""
-        for ch in words:
-            test = cur+ch
-            if d.textbbox((0,0), test, font=font(44))[2] > maxw and cur:
-                lines.append(cur); cur = ch
-            else:
-                cur = test
-        if cur: lines.append(cur)
-        y0 = 1250
-        for li, line in enumerate(lines[:3]):
-            d.text((W//2, y0+li*72), line, font=font(44), fill=INK, anchor="mm")
-
-    # 底部进度点
-    n = len(SEGS)
-    dot_y = 1820
-    spacing = 44
-    x0 = W//2 - (n-1)*spacing//2
-    for i in range(n):
-        col = ACCENT if i == idx else (70, 82, 98)
-        d.ellipse((x0+i*spacing-7, dot_y-7, x0+i*spacing+7, dot_y+7), fill=col)
-
-    # 下载引导卡（最后一帧，覆盖字幕区）
-    if idx == len(SEGS)-1:
-        card = Image.new("RGB", (W, H), DARK)
-        cd = ImageDraw.Draw(card)
-        draw_download_card(cd)
-        # 渐入
-        local = clamp((t - SEGS[idx]["start"]) / max(0.01, SEGS[idx]["end"]-SEGS[idx]["start"]))
-        if local > 0.18:
-            img = Image.blend(img, card, ease((local-0.18)/0.35))
+        cp = ease(clamp((local - 0.08) / 0.22))
+        if cp > 0:
+            img = Image.blend(img, CARD_IMG, cp)
 
     return img
 
+
 def main():
     print(f"rendering {N} frames @ {W}x{H} {FPS}fps ...")
-    # 逐帧写 PNG 到临时目录
     tmp = HERE / "_frames"
     tmp.mkdir(exist_ok=True)
     for i in range(N):
-        t = i/FPS
-        render_frame(t).save(tmp / f"f{i:05d}.png")
+        render_frame(i / FPS).save(tmp / f"f{i:05d}.png")
         if i % 150 == 0:
             print(f"  {i}/{N}")
-    # ffmpeg 编码 + 混音
     cmd = [FFMPEG, "-y", "-v", "error",
-           "-framerate", str(FPS), "-i", str(tmp/"f%05d.png"),
-           "-i", str(AUDIO/"soundtrack.wav"),
+           "-framerate", str(FPS), "-i", str(tmp / "f%05d.png"),
+           "-i", str(AUDIO / "soundtrack.wav"),
            "-map", "0:v", "-map", "1:a",
            "-c:v", "libx264", "-preset", "medium", "-crf", "20",
            "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
            "-shortest", str(OUT)]
     subprocess.run(cmd, check=True)
     print("saved", OUT)
+
 
 if __name__ == "__main__":
     main()

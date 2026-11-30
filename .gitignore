@@ -82,3 +82,6 @@ _gitee_release/
 # 奶娃官方素材提取/旧绿色帧备份（只保留 src/assets/naiwa 下的成品）
 _naiwa_assets/
 _naiwa_green_backup/
+
+# 一分钟项目介绍视频：AI 生成的黑猫主视觉（仅本地重渲染用，不入库）
+宣传视频/项目介绍60s/generated/
