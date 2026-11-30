@@ -3653,9 +3653,11 @@ export class KuroCatEngine {
         fileEaterFx.getNaiwaFrame(),
         breath,
       );
-      // 手臂画在身体（含脚）之上一个图层：手从身侧伸出、盖在脚前方落到键盘上。
-      // 敲击由真实按键时间驱动，停手归位，不再自行抖动。
-      naiwaRenderer.renderArms(ctx, naiwaLayout, breath, performance.now(), this.recentKeyTimes);
+      // 手臂画在身体（含脚）之上一个图层：待机贴身侧、打字伸到键盘、按键下压。
+      // reach 由 typingEnergy 平滑驱动；tap 由真实按键时间驱动，停手归位。
+      naiwaRenderer.renderArms(
+        ctx, naiwaLayout, breath, this.typingEnergy, performance.now(), this.recentKeyTimes,
+      );
       drawCareScene2D(ctx, {
         cx: this.catCenterX,
         cy: this.catBaseY + 8,

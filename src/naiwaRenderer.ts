@@ -97,14 +97,15 @@ export class NaiwaRenderer {
    * 必须在 renderBody 之前调用，肩部切口会被身体自然遮住。
    */
   /**
-   * 双手从身体两侧伸出落在键盘上。敲击完全由真实按键事件驱动：
-   * 每次按键让对应手快速下压再回位，停手即静止，不会自行抖动。
-   * keyTimes 来自 CatEngine 的 recentKeyTimes（最近 ~1 秒内的按键时间戳）。
+   * 双手待机贴在身体两侧，打字时平滑伸到键盘，按键时对应手短促下压。
+   * reach 由 typingEnergy 驱动（只管位置过渡，平滑不抖），
+   * tap 由真实按键时间驱动（每次按键下压再回位，停手归位）。
    */
   public renderArms(
     ctx: CanvasRenderingContext2D,
     layout: NaiwaLayout,
     breath: number,
+    typingEnergy: number,
     now: number,
     keyTimes: readonly number[],
   ): void {
@@ -113,10 +114,13 @@ export class NaiwaRenderer {
     if (!ready || !arm || !arm.complete || arm.naturalWidth === 0) return;
 
     const size = 250 * layout.scale * (1 + breath * 0.012);
-    // 官方手臂素材只留下臂 + 手，顶端 45px 透明渐隐，肩部从身体两侧自然接出。
-    const armH = size * 0.38;
+    // reach: 0=收手贴身侧, 1=伸手到键盘。typingEnergy 本身已平滑，停手自动收回。
+    const reach = Math.max(0, Math.min(1, typingEnergy));
+    const armH = size * (0.30 + 0.08 * reach);
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const shoulderY = layout.baseY - size * 0.38;
+    const anchorX = 0.23 + 0.01 * reach;
+    const anchorY = 0.52 - 0.14 * reach;
+    const rot = 0.01 + 0.07 * reach;
 
     // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
     let leftTap = 0;
@@ -131,11 +135,11 @@ export class NaiwaRenderer {
     }
 
     for (const side of [-1, 1] as const) {
-      const tap = side === -1 ? leftTap : rightTap;
+      const tap = reach * (side === -1 ? leftTap : rightTap);
       ctx.save();
-      ctx.translate(layout.cx + side * size * 0.24, shoulderY + tap * 11);
+      ctx.translate(layout.cx + side * size * anchorX, layout.baseY - size * anchorY + tap * 11);
       ctx.scale(side, 1);
-      ctx.rotate(-side * 0.08 - side * tap * 0.06);
+      ctx.rotate(-side * rot - side * tap * 0.06);
       ctx.drawImage(arm, -armW / 2, 0, armW, armH);
       ctx.restore();
     }
