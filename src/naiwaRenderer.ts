@@ -121,9 +121,10 @@ export class NaiwaRenderer {
     const reach = Math.max(0, Math.min(1, typingEnergy * 4));
     const armH = size * 0.50;
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const anchorX = 0.28;
+    // 起点更靠身体中心(0.18)让渐隐段藏进身体，配合外张角 0.30 手正好落在身体两侧、稍往内弯。
+    const anchorX = 0.18 + 0.10 * reach;
     const anchorY = 0.52 - 0.10 * reach;
-    // 待机手臂向外张开 0.30 落在身体两侧；打字收成 0.09 手落到键盘上。
+    // 待机外张 0.30 手贴身体两侧；打字收成 0.09 手落到键盘上。
     const rot = 0.30 - 0.21 * reach;
 
     // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
