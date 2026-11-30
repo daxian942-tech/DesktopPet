@@ -3,6 +3,7 @@ import mouthUrl from './assets/naiwa/mouth.png';
 import chewUrl from './assets/naiwa/chew.png';
 import laughUrl from './assets/naiwa/laugh.png';
 import blinkUrl from './assets/naiwa/blink.png';
+import armUrl from './assets/naiwa/arm.png';
 
 /**
  * 奶娃（奶蛙）四帧精灵渲染器。
@@ -29,6 +30,7 @@ const FRAME_URLS: Record<NaiwaFrame, string> = {
 export class NaiwaRenderer {
   private sprites: Record<NaiwaFrame, HTMLImageElement> | null = null;
   private blinkSprite: HTMLImageElement | null = null;
+  private armSprite: HTMLImageElement | null = null;
   private lazyLoaded = false;
 
   private ensureSprites(): boolean {
@@ -45,6 +47,8 @@ export class NaiwaRenderer {
       }
       this.blinkSprite = new Image();
       this.blinkSprite.src = blinkUrl;
+      this.armSprite = new Image();
+      this.armSprite.src = armUrl;
     }
     return false;
   }
@@ -52,6 +56,7 @@ export class NaiwaRenderer {
   public releaseSprites(): void {
     this.sprites = null;
     this.blinkSprite = null;
+    this.armSprite = null;
     this.lazyLoaded = false;
   }
 
@@ -85,6 +90,42 @@ export class NaiwaRenderer {
       ctx.drawImage(img, x, y, size, size);
     }
     ctx.restore();
+  }
+
+  /**
+   * 双手从身体两侧下方伸出落在键盘上；打字时左右交替敲击。
+   * 必须在 renderBody 之前调用，肩部切口会被身体自然遮住。
+   */
+  public renderArms(
+    ctx: CanvasRenderingContext2D,
+    layout: NaiwaLayout,
+    breath: number,
+    typingEnergy: number,
+    now: number,
+  ): void {
+    const ready = this.ensureSprites();
+    const arm = this.armSprite;
+    if (!ready || !arm || !arm.complete || arm.naturalWidth === 0) return;
+
+    const size = 250 * layout.scale * (1 + breath * 0.012);
+    // 只保留官方手臂素材的下半段（前臂 + 手），顶端做透明渐隐，肩部完全藏进身体里。
+    const armH = size * 0.55;
+    const armW = armH * (arm.naturalWidth / arm.naturalHeight);
+    const shoulderY = layout.baseY - size * 0.28;
+    const energy = Math.max(0, Math.min(1, typingEnergy));
+    const tapAmp = energy > 0.02 ? 3 + energy * 9 : 0;
+    const phase = (now / 1000) * (7 + energy * 11);
+
+    for (const side of [-1, 1] as const) {
+      // 左右手相位差 π：一只落下时另一只抬起，连续打字时形成交替敲击。
+      const tap = tapAmp > 0 ? Math.max(0, Math.sin(phase + (side === 1 ? Math.PI : 0))) : 0;
+      ctx.save();
+      ctx.translate(layout.cx + side * size * 0.16, shoulderY + tap * tapAmp);
+      ctx.scale(side, 1);
+      if (tap > 0) ctx.rotate(tap * 0.06 * energy);
+      ctx.drawImage(arm, -armW / 2, 0, armW, armH);
+      ctx.restore();
+    }
   }
 }
 

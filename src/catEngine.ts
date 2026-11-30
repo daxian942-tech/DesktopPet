@@ -3640,15 +3640,18 @@ export class KuroCatEngine {
       this.applyJumpTransform(ctx, jumpPose);
       this.drawMiniMouse(ctx);
       this.drawKeyboard(ctx);
+      const naiwaLayout = {
+        logicalW: this.logicalW,
+        logicalH: this.logicalH,
+        cx: this.catCenterX,
+        baseY: this.catBaseY,
+        scale: this.logicalW / LOGICAL_W,
+      };
+      // 手臂在身体之前绘制：肩部切口被精灵遮住，双手自然落在键盘上。
+      naiwaRenderer.renderArms(ctx, naiwaLayout, breath, this.typingEnergy, performance.now());
       naiwaRenderer.renderBody(
         ctx,
-        {
-          logicalW: this.logicalW,
-          logicalH: this.logicalH,
-          cx: this.catCenterX,
-          baseY: this.catBaseY,
-          scale: this.logicalW / LOGICAL_W,
-        },
+        naiwaLayout,
         fileEaterFx.getNaiwaFrame(),
         breath,
       );
