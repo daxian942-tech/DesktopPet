@@ -121,9 +121,10 @@ export class NaiwaRenderer {
     const reach = Math.max(0, Math.min(1, typingEnergy * 4));
     const armH = size * 0.50;
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const anchorX = 0.22 + 0.06 * reach;
+    const anchorX = 0.28;
     const anchorY = 0.52 - 0.10 * reach;
-    const rot = 0.22 - 0.13 * reach;
+    // 待机手臂向外张开 0.30 落在身体两侧；打字收成 0.09 手落到键盘上。
+    const rot = 0.30 - 0.21 * reach;
 
     // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
     let leftTap = 0;
@@ -142,7 +143,9 @@ export class NaiwaRenderer {
       ctx.save();
       ctx.translate(layout.cx + side * size * anchorX, layout.baseY - size * anchorY + tap * 11);
       ctx.scale(side, 1);
-      ctx.rotate(-side * rot - side * tap * 0.06);
+      // 注意：scale(side,1) 后局部 +x 对左右手都指向身体外侧，旋转统一用 -rot。
+      // 之前用 -side*rot 会把左手转向内侧、压在肚子前，这是手不对称的根因。
+      ctx.rotate(-rot - tap * 0.06);
       ctx.drawImage(arm, -armW / 2, 0, armW, armH);
       ctx.restore();
     }
