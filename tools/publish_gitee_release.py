@@ -2,7 +2,7 @@
 """把本地 exe 覆盖发布到 Gitee Release（应用内更新源）。
 
 用法：
-    python tools/publish_gitee_release.py v1.0.4
+    python tools/publish_gitee_release.py v1.0.5
 
 token 优先取 GITEE_TOKEN 环境变量；没有则从 git credential 的 gitee.com
 条目读取，不打印、不落盘。会先删除同名旧附件再上传新文件。
@@ -132,7 +132,7 @@ def release_body(tag: str) -> str:
 
 def main():
     if len(sys.argv) < 2:
-        sys.exit("用法: python tools/publish_gitee_release.py v1.0.4")
+        sys.exit("用法: python tools/publish_gitee_release.py v1.0.5")
     tag = sys.argv[1].strip()
 
     setup = DELIVERY / "DesktopPet-安装包.exe"
@@ -156,9 +156,22 @@ def main():
         encoding="utf-8",
     )
 
-    rel = api(f"/releases/tags/{tag}")
-    release_id = int(rel["id"])
-    print(f"Gitee Release {tag}: id={release_id}")
+    try:
+        rel = api(f"/releases/tags/{tag}")
+        release_id = int(rel["id"])
+        print(f"Gitee Release {tag}: id={release_id}")
+    except RuntimeError as e:
+        if "HTTP 404" not in str(e):
+            raise
+        rel = api("/releases", method="POST", payload={
+            "tag_name": tag,
+            "name": f"DesktopPet {tag}",
+            "body": release_body(tag),
+            "target_commitish": "main",
+            "prerelease": False,
+        })
+        release_id = int(rel["id"])
+        print(f"Gitee Release {tag} 已创建: id={release_id}")
 
     # 更新说明，让更新页能看到本次奶娃修复。
     api(f"/releases/{release_id}", method="PATCH", payload={
