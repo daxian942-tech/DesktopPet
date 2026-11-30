@@ -158,6 +158,8 @@ def main():
 
     try:
         rel = api(f"/releases/tags/{tag}")
+        if rel is None:
+            raise RuntimeError("HTTP 404 empty release response")
         release_id = int(rel["id"])
         print(f"Gitee Release {tag}: id={release_id}")
     except RuntimeError as e:
