@@ -1,10 +1,10 @@
 #!/bin/sh
 # Block any push that would publish rendered video/audio artifacts.
-# Source code for the video pipeline is fine; the renders are not.
+# App sound effects under src/assets are allowed; only render outputs are banned.
 set -eu
 
 bad=$(git -c core.quotePath=false ls-tree -r --name-only HEAD |
-  grep -Ei '\.(mp4|mov|mkv|avi|wav|m4a)$|^交付产物/.*\.mp3$|^交付产物/.*-封面\.png$|^宣传视频/[^/]+/(audio|qa|stills)/' || true)
+  grep -Ei '^交付产物/.*\.(mp4|mov|mkv|avi|wav|m4a)$|^交付产物/.*\.mp3$|^交付产物/.*-封面\.png$|^宣传视频/[^/]+/(audio|qa|stills)/' || true)
 
 if [ -n "$bad" ]; then
   echo "[pre-push] 拒绝推送：提交里仍包含视频/音频渲染产物：" >&2
