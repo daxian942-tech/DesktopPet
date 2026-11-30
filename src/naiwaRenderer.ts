@@ -115,12 +115,10 @@ export class NaiwaRenderer {
 
     const size = 250 * layout.scale * (1 + breath * 0.012);
     // reach: 0=收手贴身侧, 1=伸手到键盘。typingEnergy 本身已平滑，停手自动收回。
-    // 手的长度固定，不随打字速度变化（不再“越快越长”）；reach 只负责位置过渡，
-    // 且用 typingEnergy*4 让一开始打字手就直接到键盘，停手才收回。
-    const reach = Math.max(0, Math.min(1, typingEnergy * 4));
-    const armH = size * 0.50;
+    const reach = Math.max(0, Math.min(1, typingEnergy));
+    const armH = size * (0.30 + 0.20 * reach);
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const anchorX = 0.28;
+    const anchorX = 0.28 + 0.01 * reach;
     const anchorY = 0.52 - 0.10 * reach;
     const rot = 0.01 + 0.09 * reach;
 
