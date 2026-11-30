@@ -116,11 +116,11 @@ export class NaiwaRenderer {
     const size = 250 * layout.scale * (1 + breath * 0.012);
     // reach: 0=收手贴身侧, 1=伸手到键盘。typingEnergy 本身已平滑，停手自动收回。
     const reach = Math.max(0, Math.min(1, typingEnergy));
-    const armH = size * (0.30 + 0.08 * reach);
+    const armH = size * (0.30 + 0.20 * reach);
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const anchorX = 0.23 + 0.01 * reach;
-    const anchorY = 0.52 - 0.14 * reach;
-    const rot = 0.01 + 0.07 * reach;
+    const anchorX = 0.28 + 0.01 * reach;
+    const anchorY = 0.52 - 0.10 * reach;
+    const rot = 0.01 + 0.09 * reach;
 
     // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
     let leftTap = 0;
