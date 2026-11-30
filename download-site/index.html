@@ -116,15 +116,6 @@
   .dl-option strong { display: block; font-size: 15px; }
   .dl-option small { color: var(--muted); font-size: 12px; }
   .arrow { color: var(--accent); font-size: 20px; }
-
-  .hash { margin-top: 18px; border-top: 1px dashed var(--line); padding-top: 14px; }
-  .hash-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12px; }
-  .hash code {
-    flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--muted); background: rgba(0,0,0,.22); padding: 7px 10px; border-radius: 8px;
-  }
-  .copy { border: 0; background: transparent; color: var(--accent); cursor: pointer; font-size: 12px; }
-
   .star-note {
     margin-top: 20px; padding: 14px 16px; border-radius: 14px;
     border: 1px solid rgba(124,199,255,.28); background: rgba(124,199,255,.07);
@@ -287,10 +278,6 @@
             <span><strong>绿色版 EXE</strong><small>6,571,520 B · 免安装</small></span><span class="arrow">→</span>
           </button>
         </div>
-        <div class="hash">
-          <div class="hash-row"><code>f3e70acdfdecd11ed4d59798f2d226e8fefd30517e9bd54234a70ff5240ab23f</code><button class="copy" data-copy="f3e70acdfdecd11ed4d59798f2d226e8fefd30517e9bd54234a70ff5240ab23f">复制</button></div>
-          <div class="hash-row"><code>a006a26f3174a113815ee5902fdaf94c26872a910730a3c0338fa0ec569eec4e</code><button class="copy" data-copy="a006a26f3174a113815ee5902fdaf94c26872a910730a3c0338fa0ec569eec4e">复制</button></div>
-        </div>
       </div>
     </div>
     <div class="star-note">下载前会先提示给 GitHub 仓库点 Star。Star 不会花钱，但会让更多人看到这个项目：<a href="https://github.com/daxian942-tech/DesktopPet" target="_blank" rel="noopener">daxian942-tech/DesktopPet</a></div>
@@ -366,15 +353,6 @@
       pendingUrl = '';
     }
   });
-
-  document.querySelectorAll('[data-copy]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var text = btn.getAttribute('data-copy');
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          btn.textContent = '已复制';
-          setTimeout(function () { btn.textContent = '复制'; }, 1400);
-        });
       } else {
         btn.textContent = '请手动复制';
       }
