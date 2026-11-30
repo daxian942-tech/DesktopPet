@@ -29,7 +29,17 @@ async def tts_all():
             print(f"[tts] {i:02d} cached")
             continue
         print(f"[tts] {i:02d}: {text}")
-        await edge_tts.Communicate(text, VOICE, rate=RATE).save(str(dest))
+        last_err = None
+        for attempt in range(1, 7):
+            try:
+                await edge_tts.Communicate(text, VOICE, rate=RATE).save(str(dest))
+                break
+            except Exception as exc:
+                last_err = exc
+                print(f"[tts] {i:02d} attempt {attempt} failed: {exc}")
+                await asyncio.sleep(2.0 * attempt)
+        else:
+            raise RuntimeError(f"TTS failed for sentence {i}: {last_err}")
 
 
 def wav_of_mp3(p: Path, atempo: float) -> np.ndarray:
@@ -85,7 +95,7 @@ def main():
     asyncio.run(tts_all())
     grips = [wav_of_mp3(AUDIO / f"seg{i:02d}.mp3", 1.0) for i in range(len(SENTS))]
     raw_len = sum(len(x) for x in grips) / SR + LEAD_IN + GAP * (len(SENTS) - 1)
-    target_spoken = TOTAL - 2.4
+    target_spoken = TOTAL - 4.4
     atempo = min(1.35, max(0.95, raw_len / target_spoken))
     print(f"raw={raw_len:.2f}s -> atempo={atempo:.3f} -> ~{target_spoken:.2f}s")
 
