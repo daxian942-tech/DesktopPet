@@ -250,6 +250,29 @@ const agentBubbleEl = document.getElementById('agent-bubble') as HTMLDivElement 
 const sysCapsuleEl = document.getElementById('sys-capsule') as HTMLDivElement | null;
 const sysContextMenuEl = document.getElementById('sys-context-menu') as HTMLDivElement | null;
 const careQuickbarEl = document.getElementById('care-quickbar') as HTMLDivElement | null;
+/**
+ * Cheap one-shot WebGL probe used before we ever import Three.js.
+ * Chromium refuses `failIfMajorPerformanceCaveat` contexts when it would have
+ * to fall back to SwiftShader/WARP (the "no GPU" case), so this keeps those
+ * machines on the 2D canvas instead of paying for a software-rendered 3D scene.
+ */
+function hasHardwareWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
+    const gl = probe.getContext('webgl2', { failIfMajorPerformanceCaveat: true });
+    if (!gl) return false;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
+    const software = /swiftshader|software|llvmpipe|basic render|mesa offscreen|warp/i.test(renderer);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return !software;
+  } catch {
+    return false;
+  }
+}
+
 const engine = new KuroCatEngine(canvas);
 engine.onDeepSleep = () => {
   void invoke('trim_idle_memory').catch(() => {});
@@ -260,7 +283,10 @@ let engine3d: KuroCatEngine3D | null = null;
 let loading3dPromise: Promise<void> | null = null;
 let dispose3dTimer: number | null = null;
 const IDLE_3D_DISPOSE_MS = 8000;
-let webgl3dUnavailable = false;
+const hardwareWebglAvailable = hasHardwareWebGL();
+// No GPU / software-only WebGL: stay on the 2D canvas from the first frame.
+// This avoids both the Three.js download and a SwiftShader-backed GL context.
+let webgl3dUnavailable = !hardwareWebglAvailable;
 let isWin7Ulw = false;
 let active3d = false;
 let privacyActive = false;
@@ -943,6 +969,30 @@ function wants3DNow(): boolean {
   );
 }
 
+let renderPaused = false;
+
+/**
+ * Stop both render loops while the pet window is hidden. `engine.stop()` also
+ * clears the idle setTimeout pacing, and wakeAction() deliberately refuses to
+ * restart a stopped engine, so the pause sticks until we resume explicitly.
+ */
+function setRenderPaused(paused: boolean): void {
+  if (renderPaused === paused) return;
+  renderPaused = paused;
+  if (paused) {
+    engine.stop();
+    engine3d?.stop();
+    return;
+  }
+  if (active3d && engine3d) engine3d.start();
+  else engine.start();
+}
+
+// Fallback for ordinary window minimising/hiding where WebView2 reports it.
+document.addEventListener('visibilitychange', () => {
+  setRenderPaused(document.hidden);
+});
+
 function syncEngine3DState(): void {
   if (!engine3d) return;
   const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
@@ -1223,7 +1273,8 @@ function syncMenuUI(): void {
     catAudio.setSpecies(resolveSpecies(activeCat.species));
   }
 
-  const renderMode: DesktopRenderMode = settings.renderMode === '2d' ? '2d' : '3d';
+  const renderMode: DesktopRenderMode =
+    hardwareWebglAvailable && settings.renderMode !== '2d' ? '3d' : '2d';
   const collarColor: CollarColorId =
     settings.collarColor === 'red' ||
     settings.collarColor === 'blue' ||
@@ -1232,6 +1283,14 @@ function syncMenuUI(): void {
       ? settings.collarColor
       : 'none';
   document.querySelectorAll<HTMLButtonElement>('[data-rendermode]').forEach((btn) => {
+    if (btn.dataset.rendermode === '3d') {
+      // No hardware WebGL (software-only machines): 3D would silently fall
+      // back to SwiftShader, so disable the option instead of lying to the user.
+      btn.disabled = !hardwareWebglAvailable;
+      btn.title = hardwareWebglAvailable
+        ? ''
+        : '当前设备无硬件 WebGL 加速，已自动使用 2D';
+    }
     btn.classList.toggle('active', btn.dataset.rendermode === renderMode);
   });
   document.querySelectorAll<HTMLButtonElement>('[data-collar]').forEach((btn) => {
@@ -1457,7 +1516,7 @@ async function confirmTailPicker(): Promise<void> {
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
-  if (patch.renderMode === '3d') {
+  if (patch.renderMode === '3d' && hardwareWebglAvailable) {
     webgl3dUnavailable = false;
   }
   const seq = ++settingsPatchSeq;
@@ -1931,11 +1990,15 @@ async function bootstrap(): Promise<void> {
     });
   }
 
+  await listen<boolean>('kuro-render-visibility', (ev) => {
+    setRenderPaused(!ev.payload);
+  });
+
   await listen<AppSettings>('kuro-settings', (ev) => {
     const prevLock = lastKnownLockState;
     const prevRenderMode = settings.renderMode;
     settings = ev.payload;
-    if (prevRenderMode === '2d' && settings.renderMode !== '2d') {
+    if (prevRenderMode === '2d' && settings.renderMode !== '2d' && hardwareWebglAvailable) {
       webgl3dUnavailable = false;
     }
     lastKnownLockState = settings.clickThroughLocked;
@@ -2946,6 +3009,13 @@ async function bootstrap(): Promise<void> {
   }
 
   initFileEater();
+
+  // Reconcile the initial pause state after all listeners are installed: if the
+  // pet starts hidden (OBS/live mode), do not keep rendering off-screen.
+  void getCurrentWindow()
+    .isVisible()
+    .then((visible) => setRenderPaused(!visible))
+    .catch(() => {});
 }
 
 /** 吞文件玩法：菜单选文件 / 把文件拖到宠物身上，确认后送回收站并播放特效。 */

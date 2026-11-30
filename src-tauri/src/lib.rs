@@ -418,6 +418,9 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
             win7_layered::reassert_topmost();
         }
         let _ = app.emit("kuro-win7-visibility", visible);
+        // Let the renderer pause/resume its animation loop even on Win7's
+        // layered-window path, where WebView2 never reports document.hidden.
+        let _ = app.emit("kuro-render-visibility", visible);
         return;
     }
 
@@ -444,6 +447,9 @@ pub fn set_pet_visible(app: &AppHandle, visible: bool) {
             let _ = win.hide();
         }
     }
+    // Ordinary hide/show path: tell the frontend to stop the rAF loop while the
+    // pet is not visible, then resume it on show.
+    let _ = app.emit("kuro-render-visibility", visible);
 }
 
 pub fn set_pet_always_on_top(app: &AppHandle, on_top: bool) {
@@ -687,6 +693,35 @@ fn schedule_side_menu_idle_destroy(app: AppHandle) {
             // Fully destroy the hidden 2nd WebView2 renderer process after idle grace period
             // to reclaim ~35-55 MB RAM while keeping rapid reopen instant inside the window.
             let _ = menu_win.destroy();
+        }
+    });
+}
+
+/// Keep the sysmon manager responsive while it is open, but do not let its
+/// hidden WebView2 renderer live forever: after a short idle grace period we
+/// destroy the window so Chromium can release that renderer (~18 MB here).
+const SYSMON_MANAGER_IDLE_DESTROY_SECS: u64 = 25;
+static SYSMON_MANAGER_CLOSE_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// Invalidate any pending idle-destroy. Called when the manager is reopened.
+fn cancel_pending_sysmon_manager_destroy() {
+    SYSMON_MANAGER_CLOSE_GEN.fetch_add(1, Ordering::AcqRel);
+}
+
+fn schedule_sysmon_manager_idle_destroy(app: AppHandle) {
+    let gen = SYSMON_MANAGER_CLOSE_GEN.load(Ordering::Acquire);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(SYSMON_MANAGER_IDLE_DESTROY_SECS));
+        if SYSMON_MANAGER_CLOSE_GEN.load(Ordering::Acquire) != gen {
+            return;
+        }
+        if let Some(win) = app.get_webview_window("sysmon-manager") {
+            if win.is_visible().unwrap_or(false) {
+                return;
+            }
+            // Same trade-off as the side menu: reopening rebuilds the renderer,
+            // but a closed settings panel should not keep ~18 MB resident.
+            let _ = win.destroy();
         }
     });
 }
@@ -1299,6 +1334,7 @@ async fn open_context_menu(app: AppHandle) -> Result<(), String> {
 /// re-creation cost and keeps the extra browser args identical to `main`.
 #[tauri::command]
 async fn open_sysmon_manager(app: AppHandle) -> Result<(), String> {
+    cancel_pending_sysmon_manager_destroy();
     let manager = if let Some(existing) = app.get_webview_window("sysmon-manager") {
         existing
     } else {
@@ -1337,6 +1373,7 @@ async fn open_sysmon_manager(app: AppHandle) -> Result<(), String> {
                 if let Some(w) = app_ev.get_webview_window("sysmon-manager") {
                     let _ = w.hide();
                 }
+                schedule_sysmon_manager_idle_destroy(app_ev.clone());
             }
         });
         created
@@ -1367,6 +1404,7 @@ fn close_sysmon_manager(app: AppHandle) {
     if let Some(win) = app.get_webview_window("sysmon-manager") {
         let _ = win.hide();
     }
+    schedule_sysmon_manager_idle_destroy(app);
 }
 
 #[tauri::command]
