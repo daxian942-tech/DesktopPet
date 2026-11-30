@@ -3,7 +3,8 @@ import mouthUrl from './assets/naiwa/mouth.png';
 import chewUrl from './assets/naiwa/chew.png';
 import laughUrl from './assets/naiwa/laugh.png';
 import blinkUrl from './assets/naiwa/blink.png';
-import armUrl from './assets/naiwa/arm.png';
+import forearmUrl from './assets/naiwa/forearm.png';
+import handUrl from './assets/naiwa/hand.png';
 
 /**
  * 奶娃（奶蛙）四帧精灵渲染器。
@@ -30,7 +31,8 @@ const FRAME_URLS: Record<NaiwaFrame, string> = {
 export class NaiwaRenderer {
   private sprites: Record<NaiwaFrame, HTMLImageElement> | null = null;
   private blinkSprite: HTMLImageElement | null = null;
-  private armSprite: HTMLImageElement | null = null;
+  private forearmSprite: HTMLImageElement | null = null;
+  private handSprite: HTMLImageElement | null = null;
   private lazyLoaded = false;
 
   private ensureSprites(): boolean {
@@ -47,8 +49,10 @@ export class NaiwaRenderer {
       }
       this.blinkSprite = new Image();
       this.blinkSprite.src = blinkUrl;
-      this.armSprite = new Image();
-      this.armSprite.src = armUrl;
+      this.forearmSprite = new Image();
+      this.forearmSprite.src = forearmUrl;
+      this.handSprite = new Image();
+      this.handSprite.src = handUrl;
     }
     return false;
   }
@@ -56,7 +60,8 @@ export class NaiwaRenderer {
   public releaseSprites(): void {
     this.sprites = null;
     this.blinkSprite = null;
-    this.armSprite = null;
+    this.forearmSprite = null;
+    this.handSprite = null;
     this.lazyLoaded = false;
   }
 
@@ -93,13 +98,12 @@ export class NaiwaRenderer {
   }
 
   /**
-   * 双手从身体两侧下方伸出落在键盘上；打字时左右交替敲击。
-   * 必须在 renderBody 之前调用，肩部切口会被身体自然遮住。
-   */
-  /**
-   * 双手待机贴在身体两侧，打字时平滑伸到键盘，按键时对应手短促下压。
-   * reach 由 typingEnergy 驱动（只管位置过渡，平滑不抖），
-   * tap 由真实按键时间驱动（每次按键下压再回位，停手归位）。
+   * 奶娃手臂分两层绘制：
+   * - forearm：在 renderBody 之前画，肩部渐隐端被身体盖住，连接处不会穿模。
+   * - hand：在 renderBody 之后画，手掌压在身体/脚之上，并落在键盘上。
+   *
+   * 连接点固定不动；打字时只把「连接点 → 手掌」之间的前臂直接拉长，
+   * 手掌尺寸始终不变，也不做慢速插值。
    */
   public renderArms(
     ctx: CanvasRenderingContext2D,
@@ -108,39 +112,70 @@ export class NaiwaRenderer {
     typingEnergy: number,
     now: number,
     keyTimes: readonly number[],
+    layer: 'forearm' | 'hand',
   ): void {
+    void typingEnergy; // 伸手状态改由真实按键时间直接判定，不再使用平滑能量。
     const ready = this.ensureSprites();
-    const arm = this.armSprite;
-    if (!ready || !arm || !arm.complete || arm.naturalWidth === 0) return;
+    const forearm = this.forearmSprite;
+    const hand = this.handSprite;
+    if (
+      !ready ||
+      !forearm ||
+      !hand ||
+      !forearm.complete ||
+      !hand.complete ||
+      forearm.naturalWidth === 0 ||
+      hand.naturalWidth === 0
+    ) {
+      return;
+    }
 
     const size = 250 * layout.scale * (1 + breath * 0.012);
-    // reach: 0=收手贴身侧, 1=伸手到键盘。typingEnergy 本身已平滑，停手自动收回。
-    const reach = Math.max(0, Math.min(1, typingEnergy));
-    const armH = size * (0.30 + 0.20 * reach);
-    const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const anchorX = 0.28 + 0.01 * reach;
-    const anchorY = 0.52 - 0.10 * reach;
-    const rot = 0.01 + 0.09 * reach;
+    // 以原 0.30*size 的待机臂长为基准，保持横向宽度不变，只纵向拉伸前臂。
+    const unit = (size * 0.30) / 345;
+    const drawW = 176 * unit;
+    const handH = 167 * unit;
+    const forearmRestH = 178 * unit;
+    const forearmTypingH = size * 0.50 - handH;
+    // 素材接缝在第 178 行，横向中心约 96.5px；两段必须用同一个偏移才能严丝合缝。
+    const seamX = 96.5 * unit;
 
-    // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
+    // 有真实按键就立刻伸长；停键 900ms 后才收回，慢速打字也不会在两次按键间抖动。
+    let lastKeyAt = -Infinity;
+    for (const t of keyTimes) if (t > lastKeyAt) lastKeyAt = t;
+    const typing = now - lastKeyAt >= 0 && now - lastKeyAt < 900;
+
+    // 最近按键交替分配给左右手：按下快、回位慢，停手后 tap 归零。
     let leftTap = 0;
     let rightTap = 0;
     for (let i = keyTimes.length - 1, k = 0; i >= 0 && k < 4; i--, k++) {
       const since = now - keyTimes[i];
       if (since < 0 || since > 260) continue;
-      // 0-55ms 快速下压，55-260ms 缓慢回位（按下快、收回慢，连续打字不会抖）。
       const tap = since < 55 ? since / 55 : Math.max(0, 1 - (since - 55) / 205);
       if (k % 2 === 0) leftTap = Math.max(leftTap, tap);
       else rightTap = Math.max(rightTap, tap);
     }
 
+    // 肩锚点固定；typing/tap 都不移动连接点。
+    const anchorX = 0.28;
+    const anchorY = 0.42;
+    const rot = 0.055;
+
     for (const side of [-1, 1] as const) {
-      const tap = reach * (side === -1 ? leftTap : rightTap);
+      const tap = typing ? (side === -1 ? leftTap : rightTap) : 0;
+      const forearmH = typing ? forearmTypingH + tap * 4 : forearmRestH;
+
       ctx.save();
-      ctx.translate(layout.cx + side * size * anchorX, layout.baseY - size * anchorY + tap * 11);
+      ctx.translate(layout.cx + side * size * anchorX, layout.baseY - size * anchorY);
       ctx.scale(side, 1);
-      ctx.rotate(-side * rot - side * tap * 0.06);
-      ctx.drawImage(arm, -armW / 2, 0, armW, armH);
+      // 镜像后使用同一旋转方向，双手才会分别向身体左右两侧外撇。
+      ctx.rotate(-rot - tap * 0.045);
+
+      if (layer === 'forearm') {
+        ctx.drawImage(forearm, -seamX, 0, drawW, forearmH);
+      } else {
+        ctx.drawImage(hand, -seamX, forearmH - 0.5, drawW, handH);
+      }
       ctx.restore();
     }
   }

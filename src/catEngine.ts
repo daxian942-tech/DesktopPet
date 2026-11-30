@@ -3647,16 +3647,19 @@ export class KuroCatEngine {
         baseY: this.catBaseY,
         scale: this.logicalW / LOGICAL_W,
       };
+      const naiwaArmNow = performance.now();
+      // 前臂先画，根部渐隐端由身体盖住；手掌后画，压在身体/脚之上。
+      naiwaRenderer.renderArms(
+        ctx, naiwaLayout, breath, this.typingEnergy, naiwaArmNow, this.recentKeyTimes, 'forearm',
+      );
       naiwaRenderer.renderBody(
         ctx,
         naiwaLayout,
         fileEaterFx.getNaiwaFrame(),
         breath,
       );
-      // 手臂画在身体（含脚）之上一个图层：待机贴身侧、打字伸到键盘、按键下压。
-      // reach 由 typingEnergy 平滑驱动；tap 由真实按键时间驱动，停手归位。
       naiwaRenderer.renderArms(
-        ctx, naiwaLayout, breath, this.typingEnergy, performance.now(), this.recentKeyTimes,
+        ctx, naiwaLayout, breath, this.typingEnergy, naiwaArmNow, this.recentKeyTimes, 'hand',
       );
       drawCareScene2D(ctx, {
         cx: this.catCenterX,
