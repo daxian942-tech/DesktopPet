@@ -6,6 +6,7 @@
 token 从 GITHUB_TOKEN 或 git credential helper 读取，绝不打印。
 """
 import base64
+import http.client
 import json
 import os
 import re
@@ -69,7 +70,7 @@ def api(path, method="GET", payload=None):
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:800]
             raise RuntimeError(f"HTTP {e.code} {method} {url}\n{detail}") from e
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             last_err = e
             print(f"  [network retry {attempt + 1}/4] {e}")
     raise RuntimeError(f"网络请求反复失败（已重试 4 次）: {method} {url}\n{last_err}")
