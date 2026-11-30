@@ -4,6 +4,7 @@ import chewUrl from './assets/naiwa/chew.png';
 import laughUrl from './assets/naiwa/laugh.png';
 import blinkUrl from './assets/naiwa/blink.png';
 import forearmUrl from './assets/naiwa/forearm.png';
+import forearmFrontUrl from './assets/naiwa/forearmFront.png';
 import handUrl from './assets/naiwa/hand.png';
 
 /**
@@ -32,6 +33,7 @@ export class NaiwaRenderer {
   private sprites: Record<NaiwaFrame, HTMLImageElement> | null = null;
   private blinkSprite: HTMLImageElement | null = null;
   private forearmSprite: HTMLImageElement | null = null;
+  private forearmFrontSprite: HTMLImageElement | null = null;
   private handSprite: HTMLImageElement | null = null;
   private lazyLoaded = false;
 
@@ -51,6 +53,8 @@ export class NaiwaRenderer {
       this.blinkSprite.src = blinkUrl;
       this.forearmSprite = new Image();
       this.forearmSprite.src = forearmUrl;
+      this.forearmFrontSprite = new Image();
+      this.forearmFrontSprite.src = forearmFrontUrl;
       this.handSprite = new Image();
       this.handSprite.src = handUrl;
     }
@@ -61,6 +65,7 @@ export class NaiwaRenderer {
     this.sprites = null;
     this.blinkSprite = null;
     this.forearmSprite = null;
+    this.forearmFrontSprite = null;
     this.handSprite = null;
     this.lazyLoaded = false;
   }
@@ -99,8 +104,9 @@ export class NaiwaRenderer {
 
   /**
    * 奶娃手臂分两层绘制：
-   * - forearm：在 renderBody 之前画，肩部渐隐端被身体盖住，连接处不会穿模。
-   * - hand：在 renderBody 之后画，手掌压在身体/脚之上，并落在键盘上。
+   * - forearm：在 renderBody 之前画，肩部根部被身体盖住，连接处不会穿模。
+   * - hand：在 renderBody 之后画，先补一段顶端渐隐的前臂，再画手掌；
+   *   这样整条手臂都压在身体/脚之上，不会出现「手跑到脚后面」的观感。
    *
    * 连接点固定不动；打字时只把「连接点 → 手掌」之间的前臂直接拉长，
    * 手掌尺寸始终不变，也不做慢速插值。
@@ -117,14 +123,18 @@ export class NaiwaRenderer {
     void typingEnergy; // 伸手状态改由真实按键时间直接判定，不再使用平滑能量。
     const ready = this.ensureSprites();
     const forearm = this.forearmSprite;
+    const forearmFront = this.forearmFrontSprite;
     const hand = this.handSprite;
     if (
       !ready ||
       !forearm ||
+      !forearmFront ||
       !hand ||
       !forearm.complete ||
+      !forearmFront.complete ||
       !hand.complete ||
       forearm.naturalWidth === 0 ||
+      forearmFront.naturalWidth === 0 ||
       hand.naturalWidth === 0
     ) {
       return;
@@ -139,6 +149,9 @@ export class NaiwaRenderer {
     const forearmTypingH = size * 0.50 - handH;
     // 素材接缝在第 178 行，横向中心约 96.5px；两段必须用同一个偏移才能严丝合缝。
     const seamX = 96.5 * unit;
+    // 前置前臂取原图 y=50..178，顶端 30px 已做渐隐，避免压在身体上出现硬边。
+    const frontSrcTop = 50;
+    const frontSrcH = 128;
 
     // 有真实按键就立刻伸长；停键 900ms 后才收回，慢速打字也不会在两次按键间抖动。
     let lastKeyAt = -Infinity;
@@ -174,6 +187,13 @@ export class NaiwaRenderer {
       if (layer === 'forearm') {
         ctx.drawImage(forearm, -seamX, 0, drawW, forearmH);
       } else {
+        ctx.drawImage(
+          forearmFront,
+          -seamX,
+          (forearmH * frontSrcTop) / 178 - 0.5,
+          drawW,
+          (forearmH * frontSrcH) / 178,
+        );
         ctx.drawImage(hand, -seamX, forearmH - 0.5, drawW, handH);
       }
       ctx.restore();
