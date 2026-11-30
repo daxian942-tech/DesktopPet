@@ -49,9 +49,9 @@ def rounded_mask(size, radius):
     return m
 
 
-def cover(im, focus_x=0.5):
+def cover(im, focus_x=0.5, zoom=1.0):
     sw, sh = im.size
-    scale = max(W / sw, H / sh)
+    scale = max(W / sw, H / sh) * zoom
     nw, nh = int(sw * scale) + 1, int(sh * scale) + 1
     im = im.resize((nw, nh), Image.Resampling.LANCZOS)
     x = int((nw - W) * focus_x)
@@ -61,32 +61,61 @@ def cover(im, focus_x=0.5):
 
 NAMES = [
     "github_repo", "dl_home", "dl_github", "monitor", "demo_frog",
-    "demo_duo", "demo_settings", "demo_cat", "demo_final",
+    "demo_duo", "demo_settings", "demo_settings2", "demo_cat", "demo_final",
 ]
 SRC = {}
 for n in NAMES:
     p = SHOTS / (f"{n}.png" if n == "github_repo" else f"{n}.jpg")
     SRC[n] = Image.open(p).convert("RGB")
 
-# (shot, 横向裁切焦点, 画中画裁切区, 画中画标签, 关键词)
+# (shot, 横向裁切焦点, 推近倍率)：开头猫+奶蛙，主体是演示，GitHub 只保留两处
 SCENES = [
-    ("github_repo", 0.50, (1280, 140, 1720, 390), "Star 2", ["开源", "MIT", "GitHub"]),
-    ("demo_frog", 0.50, (950, 220, 1300, 420), "桌面养成", ["键盘猫", "桌面养成"]),
-    ("github_repo", 0.50, (1280, 700, 1720, 950), "技术栈", ["Tauri", "Rust", "TypeScript"]),
-    ("dl_github", 0.32, (330, 400, 900, 720), "几 MB", ["几 MB", "启动快"]),
-    ("demo_duo", 0.50, (600, 220, 1100, 500), "互动", ["喂食", "洗澡", "跳跃", "摸头"]),
-    ("demo_duo", 0.50, (200, 0, 700, 214), "实时监控", ["CPU", "内存", "网速", "流量"]),
-    ("demo_settings", 0.50, (200, 70, 760, 385), "13 种动物", ["13 种动物", "黑猫 / 奶蛙"]),
-    ("github_repo", 0.50, (1280, 140, 1720, 390), "MIT 协议", ["MIT 协议", "源码公开"]),
-    ("github_repo", 0.50, (340, 180, 780, 428), "仓库结构", ["下载页", "演示视频", "提交记录"]),
-    ("dl_github", 0.32, (330, 400, 900, 720), "Releases", ["Releases", "v1.0.5"]),
-    ("github_repo", 0.50, (1280, 450, 1720, 700), "点个 Star", ["Star", "支持项目"]),
-    ("demo_final", 0.50, (600, 250, 1150, 560), "持续更新", ["持续更新"]),
+    ("demo_duo", 0.58, 1.60),
+    ("demo_frog", 0.55, 1.55),
+    ("demo_duo", 0.50, 1.45),
+    ("demo_final", 0.55, 1.45),
+    ("demo_frog", 0.45, 1.65),
+    ("demo_duo", 0.50, 1.35),
+    ("demo_cat", 0.50, 1.35),
+    ("demo_settings", 0.50, 1.00),
+    ("demo_settings2", 0.50, 1.00),
+    ("demo_final", 0.50, 1.25),
+    ("github_repo", 0.50, 1.00),
+    ("dl_github", 0.32, 1.15),
+    ("github_repo", 0.50, 1.00),
+    ("demo_duo", 0.50, 1.15),
 ]
 
 FULL_DARK = []
-for shot, fx, _, _, _ in SCENES:
-    FULL_DARK.append(Image.blend(cover(SRC[shot], fx), BLACK, 0.16))
+for shot, fx, zoom in SCENES:
+    FULL_DARK.append(Image.blend(cover(SRC[shot], fx, zoom), BLACK, 0.16))
+
+
+def build_hero():
+    """干净的猫 + 奶蛙开场图，用工程现成透明素材合成，避免下载页文字干扰。"""
+    hero = Image.new("RGBA", (W, H), (9, 13, 18, 255))
+    hd = ImageDraw.Draw(hero)
+    for y in range(H):
+        p = y / H
+        hd.line((0, y, W, y), fill=(int(9 + 4 * p), int(13 + 5 * p), int(18 + 6 * p), 255))
+    for x in range(0, W, 64):
+        hd.line((x, 0, x, H), fill=(16, 21, 27, 255))
+    for y in range(0, H, 64):
+        hd.line((0, y, W, y), fill=(16, 21, 27, 255))
+    hd.rounded_rectangle((300, 864, 1620, 878), radius=7, fill=(35, 46, 57, 255))
+
+    cat = Image.open(ROOT / "_video_assets/idle_3d.png").convert("RGBA")
+    r = 620 / cat.height
+    cat = cat.resize((int(cat.width * r), 620), Image.Resampling.LANCZOS)
+    frog = Image.open(ROOT / "src/assets/naiwa/idle.png").convert("RGBA")
+    r = 500 / frog.height
+    frog = frog.resize((int(frog.width * r), 500), Image.Resampling.LANCZOS)
+    hero.alpha_composite(cat, (340, 250))
+    hero.alpha_composite(frog, (1080, 370))
+    return hero.convert("RGB")
+
+
+FULL_DARK[0] = build_hero()
 
 # 只保留底部轻微压暗，保证字幕可读；不再有顶部角标/进度条
 CHROME = Image.new("RGBA", (W, H), (0, 0, 0, 0))
