@@ -85,26 +85,15 @@ SCENES = [
 ]
 
 FULL_DARK = []
-INSETS = []
-for shot, fx, crop, _, _ in SCENES:
+for shot, fx, _, _, _ in SCENES:
     FULL_DARK.append(Image.blend(cover(SRC[shot], fx), BLACK, 0.16))
-    INSETS.append(SRC[shot].crop(crop).resize((400, 225), Image.Resampling.LANCZOS))
-INSET_MASK = rounded_mask((400, 225), 14)
 
-# 静态包装层：顶部/底部渐变 + 品牌牌 + 章节牌底
+# 只保留底部轻微压暗，保证字幕可读；不再有顶部角标/进度条
 CHROME = Image.new("RGBA", (W, H), (0, 0, 0, 0))
 cd = ImageDraw.Draw(CHROME)
-for y in range(0, 160):
-    a = int(150 * (1 - y / 160))
-    cd.line((0, y, W, y), fill=(0, 0, 0, a))
-for y in range(760, H):
-    p = (y - 760) / (H - 760)
-    cd.line((0, y, W, y), fill=(0, 0, 0, int(242 * p ** 1.05)))
-cd.rounded_rectangle((48, 26, 404, 88), radius=31, fill=(0, 0, 0, 168))
-cd.rounded_rectangle((64, 44, 78, 58), radius=3, fill=(*ACCENT, 255))
-cd.text((90, 36), "DesktopPet", font=font(22, True), fill=(*INK, 255))
-cd.text((90, 64), "GitHub 开源项目", font=font(13), fill=(*MUTED, 255))
-cd.rounded_rectangle((1550, 26, 1872, 88), radius=31, fill=(0, 0, 0, 168))
+for y in range(780, H):
+    p = (y - 780) / (H - 780)
+    cd.line((0, y, W, y), fill=(0, 0, 0, int(232 * p ** 1.05)))
 
 # 结尾卡底图：GitHub 页压暗模糊，避免死黑
 END_BG = Image.blend(cover(SRC["github_repo"]), BLACK, 0.86).filter(ImageFilter.GaussianBlur(7))
@@ -199,7 +188,6 @@ def render_end(t):
            fill=MUTED, anchor="mm")
 
     draw_subtitle(d, len(SEGS) - 1)
-    draw_progress(d, t)
     return base.convert("RGB")
 
 
@@ -208,32 +196,10 @@ def render(t):
         return render_end(t)
 
     idx = scene_at(t)
-    shot, fx, crop, label, chips = SCENES[idx]
-    seg = SEGS[idx]
-    local = t - seg["start"]
-
     base = FULL_DARK[idx].copy().convert("RGBA")
     base.alpha_composite(CHROME)
     d = ImageDraw.Draw(base)
-
-    # 章节
-    d.text((1848, 66), chapter_of(idx), font=font(18, True), fill=ACCENT, anchor="rm")
-
-    # 画中画：滑入 12px，无光影
-    slide = clamp(local / 0.3)
-    ix = 1450 + int(16 * (1 - slide))
-    iy = 555
-    base.paste(INSETS[idx], (ix, iy), INSET_MASK)
-    d.rounded_rectangle((ix, iy, ix + 400, iy + 225), radius=14, outline=ACCENT, width=2)
-    lf = font(17, True)
-    lw = int(d.textlength(label, font=lf)) + 24
-    d.rounded_rectangle((ix + 10, iy + 10, ix + 10 + lw, iy + 42), radius=16,
-                        fill=(6, 12, 16, 255), outline=(47, 93, 88), width=1)
-    d.text((ix + 22, iy + 17), label, font=lf, fill=ACCENT)
-
-    draw_chips(d, chips)
     draw_subtitle(d, idx)
-    draw_progress(d, t)
     return base.convert("RGB")
 
 
