@@ -117,12 +117,13 @@ export class NaiwaRenderer {
     // reach: 0=收手贴身侧, 1=伸手到键盘。typingEnergy 本身已平滑，停手自动收回。
     // 手的长度固定，不随打字速度变长；打字时只把整只手平移到键盘上。
     // reach 用 typingEnergy*4 让一开始打字手就直接到位，停手才收回身侧。
+    // 待机时旋转更大、起点更贴身体两侧，让渐隐段藏进身体轮廓、不竖在肚子前。
     const reach = Math.max(0, Math.min(1, typingEnergy * 4));
     const armH = size * 0.50;
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const anchorX = 0.28;
+    const anchorX = 0.22 + 0.06 * reach;
     const anchorY = 0.52 - 0.10 * reach;
-    const rot = 0.01 + 0.09 * reach;
+    const rot = 0.22 - 0.13 * reach;
 
     // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
     let leftTap = 0;
