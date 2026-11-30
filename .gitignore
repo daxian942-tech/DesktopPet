@@ -78,3 +78,7 @@ _sysmon_shots/
 
 # Gitee Release 上传暂存目录（exe/校验文件不入库）
 _gitee_release/
+
+# 奶娃官方素材提取/旧绿色帧备份（只保留 src/assets/naiwa 下的成品）
+_naiwa_assets/
+_naiwa_green_backup/

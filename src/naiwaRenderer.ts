@@ -2,6 +2,7 @@ import idleUrl from './assets/naiwa/idle.png';
 import mouthUrl from './assets/naiwa/mouth.png';
 import chewUrl from './assets/naiwa/chew.png';
 import laughUrl from './assets/naiwa/laugh.png';
+import blinkUrl from './assets/naiwa/blink.png';
 
 /**
  * 奶娃（奶蛙）四帧精灵渲染器。
@@ -27,6 +28,7 @@ const FRAME_URLS: Record<NaiwaFrame, string> = {
 
 export class NaiwaRenderer {
   private sprites: Record<NaiwaFrame, HTMLImageElement> | null = null;
+  private blinkSprite: HTMLImageElement | null = null;
   private lazyLoaded = false;
 
   private ensureSprites(): boolean {
@@ -41,12 +43,15 @@ export class NaiwaRenderer {
         img.src = FRAME_URLS[key];
         this.sprites[key] = img;
       }
+      this.blinkSprite = new Image();
+      this.blinkSprite.src = blinkUrl;
     }
     return false;
   }
 
   public releaseSprites(): void {
     this.sprites = null;
+    this.blinkSprite = null;
     this.lazyLoaded = false;
   }
 
@@ -72,7 +77,10 @@ export class NaiwaRenderer {
       ctx.rotate((spinDeg * Math.PI) / 180);
       ctx.translate(-layout.cx, -(layout.baseY - size / 2));
     }
-    const img = this.sprites![frame];
+    // 待机时每 4.6 秒眨一次眼：官方分层素材里的 blink-v2 单独作为一帧。
+    const blinking = frame === 'idle' && performance.now() % 4600 < 140;
+    const blinkReady = this.blinkSprite?.complete && this.blinkSprite.naturalWidth > 0;
+    const img = blinking && blinkReady ? this.blinkSprite! : this.sprites![frame];
     if (img.complete && img.naturalWidth > 0) {
       ctx.drawImage(img, x, y, size, size);
     }
