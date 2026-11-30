@@ -96,33 +96,46 @@ export class NaiwaRenderer {
    * 双手从身体两侧下方伸出落在键盘上；打字时左右交替敲击。
    * 必须在 renderBody 之前调用，肩部切口会被身体自然遮住。
    */
+  /**
+   * 双手从身体两侧伸出落在键盘上。敲击完全由真实按键事件驱动：
+   * 每次按键让对应手快速下压再回位，停手即静止，不会自行抖动。
+   * keyTimes 来自 CatEngine 的 recentKeyTimes（最近 ~1 秒内的按键时间戳）。
+   */
   public renderArms(
     ctx: CanvasRenderingContext2D,
     layout: NaiwaLayout,
     breath: number,
-    typingEnergy: number,
     now: number,
+    keyTimes: readonly number[],
   ): void {
     const ready = this.ensureSprites();
     const arm = this.armSprite;
     if (!ready || !arm || !arm.complete || arm.naturalWidth === 0) return;
 
     const size = 250 * layout.scale * (1 + breath * 0.012);
-    // 只保留官方手臂素材的下半段（前臂 + 手），顶端做透明渐隐，肩部完全藏进身体里。
-    const armH = size * 0.55;
+    // 官方手臂素材只留下臂 + 手，顶端 45px 透明渐隐，肩部从身体两侧自然接出。
+    const armH = size * 0.50;
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const shoulderY = layout.baseY - size * 0.28;
-    const energy = Math.max(0, Math.min(1, typingEnergy));
-    const tapAmp = energy > 0.02 ? 3 + energy * 9 : 0;
-    const phase = (now / 1000) * (7 + energy * 11);
+    const shoulderY = layout.baseY - size * 0.42;
+
+    // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
+    let leftTap = 0;
+    let rightTap = 0;
+    for (let i = keyTimes.length - 1, k = 0; i >= 0 && k < 4; i--, k++) {
+      const since = now - keyTimes[i];
+      if (since < 0 || since > 260) continue;
+      // 0-55ms 快速下压，55-260ms 缓慢回位（按下快、收回慢，连续打字不会抖）。
+      const tap = since < 55 ? since / 55 : Math.max(0, 1 - (since - 55) / 205);
+      if (k % 2 === 0) leftTap = Math.max(leftTap, tap);
+      else rightTap = Math.max(rightTap, tap);
+    }
 
     for (const side of [-1, 1] as const) {
-      // 左右手相位差 π：一只落下时另一只抬起，连续打字时形成交替敲击。
-      const tap = tapAmp > 0 ? Math.max(0, Math.sin(phase + (side === 1 ? Math.PI : 0))) : 0;
+      const tap = side === -1 ? leftTap : rightTap;
       ctx.save();
-      ctx.translate(layout.cx + side * size * 0.16, shoulderY + tap * tapAmp);
+      ctx.translate(layout.cx + side * size * 0.26, shoulderY + tap * 11);
       ctx.scale(side, 1);
-      if (tap > 0) ctx.rotate(tap * 0.06 * energy);
+      ctx.rotate(-side * 0.10 - side * tap * 0.06);
       ctx.drawImage(arm, -armW / 2, 0, armW, armH);
       ctx.restore();
     }

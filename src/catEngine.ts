@@ -3648,7 +3648,8 @@ export class KuroCatEngine {
         scale: this.logicalW / LOGICAL_W,
       };
       // 手臂在身体之前绘制：肩部切口被精灵遮住，双手自然落在键盘上。
-      naiwaRenderer.renderArms(ctx, naiwaLayout, breath, this.typingEnergy, performance.now());
+      // 敲击由真实按键时间驱动，停手归位，不再自行抖动。
+      naiwaRenderer.renderArms(ctx, naiwaLayout, breath, performance.now(), this.recentKeyTimes);
       naiwaRenderer.renderBody(
         ctx,
         naiwaLayout,
