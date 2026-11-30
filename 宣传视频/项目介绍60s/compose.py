@@ -1,10 +1,13 @@
-"""项目介绍 60 秒竖屏成片：产品宣传片风格 · 生成图 + 现成角色图 + 中文旁白字幕。"""
+"""项目介绍 60 秒竖屏成片：沿用最初宣传视频的浅米色静态卡片方案。
+
+只使用工程已有素材，画面静态：无推拉、无扫光、无渐变闪烁、无呼吸动画。
+1080x1920 / 30fps / H.264 + AAC
+"""
 from pathlib import Path
 import json
-import math
 import subprocess
 
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -18,11 +21,14 @@ SEGS = TIMING["segments"]
 TOTAL = TIMING["totalSec"]
 N = int(TOTAL * FPS)
 
-INK = (245, 250, 255)
-SOFT = (158, 176, 198)
-ACCENT = (190, 240, 60)
-DARK = (8, 11, 16)
-DIM = (58, 72, 90)
+PAPER = (251, 247, 239)
+PAPER2 = (243, 237, 225)
+INK = (42, 37, 33)
+SOFT = (107, 98, 89)
+ACCENT = (200, 245, 56)
+ORANGE = (229, 111, 79)
+SAGE = (111, 146, 126)
+WHITE = (255, 255, 255)
 
 FONTS = {}
 
@@ -39,16 +45,24 @@ def clamp(x, a=0.0, b=1.0):
     return max(a, min(b, x))
 
 
-def ease(x):
-    x = clamp(x)
-    return x * x * (3 - 2 * x)
+# ---- 工程现成素材 ----
+VA = ROOT / "_video_assets"
+STILLS = ROOT / "宣传视频/系统监控60s/stills"
+NAIWA = ROOT / "src/assets/naiwa"
 
-
-# ---- 素材：全部使用工程已有的图片，不再使用 AI 生成图 ----
-CAT_COVER = ROOT / "交付产物/DesktopPet-猫咪新功能-抖音封面.jpg"
-CAT_MONITOR_SRC = ROOT / "交付产物/DesktopPet-监控图-猫咪.png"
-FROG_CARD = ROOT / "交付产物/DesktopPet-监控图-奶娃.png"
-DUO = ROOT / "交付产物/DesktopPet-下载页-主视觉.png"
+CAT = {
+    "idle": Image.open(VA / "idle_2d.png").convert("RGBA"),
+    "play": Image.open(VA / "play_2d.png").convert("RGBA"),
+    "charge": Image.open(VA / "charge_2d.png").convert("RGBA"),
+    "air": Image.open(VA / "air_2d.png").convert("RGBA"),
+}
+FROG = Image.open(NAIWA / "idle.png").convert("RGBA")
+CAP = {
+    "idle": Image.open(STILLS / "capsule_idle.png").convert("RGBA"),
+    "classic": Image.open(STILLS / "capsule_classic.png").convert("RGBA"),
+    "hot": Image.open(STILLS / "capsule_hot.png").convert("RGBA"),
+    "speed": Image.open(STILLS / "capsule_speed.png").convert("RGBA"),
+}
 
 TITLES = [
     "键盘猫咪火了",
@@ -62,147 +76,67 @@ TITLES = [
     "现在就下载",
 ]
 
-
-def cover_image(im):
-    """居中裁切铺满 1080x1920。"""
-    sw, sh = im.size
-    scale = max(W / sw, H / sh)
-    nw, nh = int(sw * scale) + 1, int(sh * scale) + 1
-    im = im.resize((nw, nh), Image.LANCZOS)
-    x, y = (nw - W) // 2, (nh - H) // 2
-    return im.crop((x, y, x + W, y + H))
+# 场景配色与点缀：0-4/7 黑猫，5-6 奶蛙，8 双角色下载卡
+CAT_SCENES = {0, 1, 2, 3, 4, 7}
+FROG_SCENES = {5, 6}
 
 
-def load_cat_hero():
-    # 工程现成封面，只取黑猫 + 键盘区域，去掉上下文字
-    im = Image.open(CAT_COVER).convert("RGB").crop((250, 340, 850, 1090))
-    im = cover_image(im)
-    # 压暗一点，和深色宣传片风格统一
-    return Image.blend(im, Image.new("RGB", (W, H), DARK), 0.55)
+def build_bg():
+    """静态浅米色渐变 + 点阵底纹。"""
+    im = Image.new("RGBA", (W, H), (*PAPER, 255))
+    d = ImageDraw.Draw(im)
+    for y in range(H):
+        p = y / H
+        c = tuple(int(PAPER[i] * (1 - p) + PAPER2[i] * p) for i in range(3))
+        d.line((0, y, W, y), fill=(*c, 255))
+    for x in range(48, W, 72):
+        for y in range(48, H, 72):
+            d.ellipse((x, y, x + 2, y + 2), fill=(190, 180, 160, 42))
+    return im
 
 
-def load_cat_monitor():
-    # 工程现成监控卡，去掉顶部标题和底部说明
-    im = Image.open(CAT_MONITOR_SRC).convert("RGB").crop((20, 75, 640, 675))
-    return cover_image(im)
+BG = build_bg()
 
 
-def load_frog():
-    im = Image.open(FROG_CARD).convert("RGB")
-    # 去掉上下文字条，只保留奶蛙 + 监控条 + 键盘
-    return cover_image(im.crop((25, 82, 635, 660)))
+def scale_to(im, width):
+    r = width / im.width
+    return im.resize((int(im.width * r), int(im.height * r)), Image.Resampling.LANCZOS)
 
 
-_cat_hero = load_cat_hero()
-_cat_monitor = load_cat_monitor()
-_frog = load_frog()
-
-BASE = [
-    _cat_hero,     # 0 键盘猫热点
-    _cat_hero,     # 1 vibe coding 桌宠
-    _cat_monitor,  # 2 升级优化
-    _cat_hero,     # 3 打字互动
-    _cat_monitor,  # 4 系统监控
-    _frog,         # 5 奶蛙出场
-    _frog,         # 6 奶蛙打字监控
-    _cat_hero,     # 7 免费持续更新
-    _cat_hero,     # 8 结尾卡背景
-]
-
-# 底部压暗遮罩：保证大字和小字都清晰
-SHADE_ALPHA = Image.new("L", (W, H), 0)
-_sd = ImageDraw.Draw(SHADE_ALPHA)
-for _y in range(H):
-    _a = int(78 + 172 * clamp((_y - 520) / (H - 520)) ** 1.35)
-    _sd.line([(0, _y), (W, _y)], fill=_a)
-SHADE = Image.new("RGB", (W, H), DARK)
-
-# 结尾下载卡：只取现成双角色主视觉的角色卡片区，避开原图大标题，压暗 + 轻模糊
-_duo = Image.open(DUO).convert("RGB")
-_duo = _duo.crop((100, 180, 1500, 910))
-CARD = cover_image(_duo).filter(ImageFilter.GaussianBlur(6))
-CARD = Image.blend(CARD, Image.new("RGB", (W, H), DARK), 0.80)
+def paste_center(base, im, cx, cy, width):
+    im = scale_to(im, width)
+    base.alpha_composite(im, (int(cx - im.width / 2), int(cy - im.height / 2)))
+    return im
 
 
-def wrap(draw, text, fnt, max_width):
+def draw_stage(base):
+    d = ImageDraw.Draw(base)
+    d.rounded_rectangle((72, 374, 1008, 1274), radius=46, fill=(40, 34, 25, 42))
+    d.rounded_rectangle((72, 360, 1008, 1260), radius=46, fill=(255, 255, 255, 248))
+    return ImageDraw.Draw(base)
+
+
+def pill(d, xy, text, fill=(255, 255, 255, 235), color=INK, f=None):
+    f = f or font(26, True)
+    x, y = xy
+    w = int(d.textlength(text, font=f)) + 30
+    d.rounded_rectangle((x, y, x + w, y + 44), radius=22, fill=fill)
+    d.text((x + 15, y + 7), text, font=f, fill=color)
+    return w
+
+
+def wrap(d, text, f, max_width):
     lines, cur = [], ""
     for ch in text:
-        test = cur + ch
-        if draw.textbbox((0, 0), test, font=fnt)[2] > max_width and cur:
+        trial = cur + ch
+        if d.textlength(trial, font=f) > max_width and cur:
             lines.append(cur)
             cur = ch
         else:
-            cur = test
+            cur = trial
     if cur:
         lines.append(cur)
     return lines
-
-
-def draw_brand(d, idx=None):
-    d.ellipse((72, 94, 88, 110), fill=ACCENT)
-    d.text((108, 102), "D E S K T O P E T", font=font(27, True),
-           fill=(222, 236, 246, 235), anchor="lm")
-    if idx is not None:
-        d.text((W - 72, 102), f"{idx + 1:02d} / 09", font=font(27),
-               fill=SOFT + (220,), anchor="rm")
-    d.rectangle((72, 156, 196, 160), fill=ACCENT)
-
-
-def make_text_layer(idx):
-    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    d = ImageDraw.Draw(layer)
-    draw_brand(d, idx)
-
-    title = TITLES[idx]
-    d.text((70, 1248), title, font=font(74, True), fill=(0, 0, 0, 170), anchor="lm")
-    d.text((68, 1240), title, font=font(74, True), fill=INK + (255,), anchor="lm")
-
-    lines = wrap(d, SEGS[idx]["text"], font(42), W - 145)
-    for li, line in enumerate(lines[:3]):
-        d.text((70, 1372 + li * 64), line, font=font(42),
-               fill=(218, 230, 242, 255), anchor="lm")
-
-    n = len(SEGS)
-    sw, gap = 88, 12
-    x0 = (W - (n * sw + (n - 1) * gap)) // 2
-    for i in range(n):
-        x = x0 + i * (sw + gap)
-        col = ACCENT + (255,) if i == idx else DIM + (210,)
-        d.rounded_rectangle((x, 1826, x + sw, 1834), radius=4, fill=col)
-    return layer
-
-
-TEXT_LAYERS = [make_text_layer(i) for i in range(len(SEGS))]
-
-
-def make_card():
-    img = CARD.copy()
-    d = ImageDraw.Draw(img)
-    draw_brand(d)
-
-    d.rounded_rectangle((368, 396, 712, 456), radius=30, outline=ACCENT, width=3)
-    d.text((540, 426), "DESKTPET · 桌面宠物", font=font(28, True),
-           fill=ACCENT, anchor="mm")
-
-    d.text((540, 620), "DesktopPet", font=font(108, True), fill=INK, anchor="mm")
-    d.text((540, 760), "让桌面热闹起来", font=font(54, True), fill=ACCENT, anchor="mm")
-    d.text((540, 860), "完全免费 · 持续更新", font=font(38), fill=SOFT, anchor="mm")
-
-    d.rounded_rectangle((210, 1020, 870, 1160), radius=34, fill=ACCENT)
-    d.text((540, 1090), "安装版 EXE  ↓", font=font(48, True), fill=(18, 26, 8), anchor="mm")
-    d.rounded_rectangle((210, 1200, 870, 1340), radius=34,
-                        fill=(38, 48, 62), outline=(86, 104, 124), width=2)
-    d.text((540, 1270), "绿色版 EXE  ↓", font=font(48, True), fill=INK, anchor="mm")
-
-    d.text((540, 1452), "desktoppet-download-00048.app.workbuddy.host",
-           font=font(34), fill=(214, 228, 240), anchor="mm")
-    d.text((540, 1520), "GitHub: daxian942-tech/DesktopPet",
-           font=font(27), fill=SOFT, anchor="mm")
-    d.text((540, 1660), "键盘猫 · 实时监控 · 奶蛙", font=font(30), fill=SOFT, anchor="mm")
-    return img
-
-
-CARD_IMG = make_card()
 
 
 def scene_at(t):
@@ -215,66 +149,114 @@ def scene_at(t):
     return idx
 
 
-def render_frame(t):
+def render(t):
     idx = scene_at(t)
-    seg = SEGS[idx]
-    span = max(0.01, seg["end"] - seg["start"])
-    local = clamp((t - seg["start"]) / span, 0.0, 1.6)
+    base = BG.copy()
+    d = ImageDraw.Draw(base)
 
-    # 缓慢推近 + 轻微平移
-    zoom = 1.02 + 0.075 * min(1.0, local)
-    cw, ch = int(W / zoom), int(H / zoom)
-    x0 = int((W - cw) * (0.35 + 0.30 * min(1.0, local)))
-    y0 = int((H - ch) * (0.55 - 0.18 * min(1.0, local)))
-    bg = BASE[idx].crop((x0, y0, x0 + cw, y0 + ch)).resize((W, H), Image.LANCZOS)
-    if idx > 0 and local < 0.5:
-        bg = Image.blend(BASE[idx - 1], bg, ease(local / 0.5))
+    # 顶栏
+    d.text((72, 92), "DESKTPET  /  PROJECT INTRO", font=font(26, True), fill=SAGE)
+    d.rounded_rectangle((886, 92, 1008, 124), radius=16, fill=(*ACCENT, 210))
+    d.text((902, 97), "FREE", font=font(20, True), fill=INK)
 
-    img = bg.copy()
-    img.paste(SHADE, (0, 0), SHADE_ALPHA)
+    # 大标题 + 强调线
+    d.text((72, 176), TITLES[idx], font=font(62, True), fill=INK)
+    d.rounded_rectangle((72, 268, 168, 274), radius=3, fill=(*ACCENT, 255))
 
-    # 转场扫光
-    if idx > 0 and local < 0.45:
-        p = local / 0.45
-        sweep = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(sweep)
-        x = int(-620 + p * 2300)
-        sd.polygon([(x, 0), (x + 200, 0), (x + 780, H), (x + 580, H)],
-                   fill=(190, 240, 60, 24))
-        img.paste(sweep, (0, 0), sweep.getchannel("A"))
+    # 白色舞台
+    d = draw_stage(base)
 
-    if idx < len(SEGS) - 1:
-        ta = ease(clamp(local / 0.35))
-        layer = TEXT_LAYERS[idx]
-        if ta < 1.0:
-            layer = layer.copy()
-            layer.putalpha(layer.getchannel("A").point(lambda a: int(a * ta)))
-        img.paste(layer, (0, 0), layer.getchannel("A"))
+    if idx in CAT_SCENES:
+        cat_key = "idle"
+        if idx in (2, 3):
+            cat_key = "play"
+        elif idx == 4:
+            cat_key = "charge"
+        elif idx == 7:
+            cat_key = "air"
+        paste_center(base, CAT[cat_key], 540, 970, 560)
+        cap_key = "idle" if idx == 0 else ("hot" if idx in (2, 4) else "classic")
+        if idx == 4:
+            cap_key = "speed"
+        paste_center(base, CAP[cap_key], 540, 470, 700)
+        d = ImageDraw.Draw(base)
+        if idx == 0:
+            pill(d, (120, 1160), "它开始看数据了")
+        elif idx == 2:
+            d.rounded_rectangle((156, 1140, 924, 1226), radius=32, fill=(*ACCENT, 215))
+            d.text((196, 1155), "不是照搬，是实打实的升级", font=font(36, True), fill=INK)
+        elif idx == 4:
+            pill(d, (120, 1160), "CPU · 内存 · 网速 · 流量")
+        elif idx == 7:
+            d.rounded_rectangle((138, 1100, 942, 1196), radius=36, fill=(*ACCENT, 230))
+            d.text((202, 1118), "免费开源 · 让它住进你的桌面", font=font(38, True), fill=INK)
+
+    elif idx in FROG_SCENES:
+        paste_center(base, FROG, 540, 965, 500)
+        paste_center(base, CAP["hot"], 540, 470, 700)
+        d = ImageDraw.Draw(base)
+        pill(d, (120, 1160), "奶蛙也会打字 · 实时监控")
+
     else:
-        cp = ease(clamp((local - 0.08) / 0.22))
-        if cp > 0:
-            img = Image.blend(img, CARD_IMG, cp)
+        # 结尾：黑猫 + 奶蛙同框 + 下载引导，静态卡片
+        paste_center(base, CAT["idle"], 320, 860, 340)
+        paste_center(base, FROG, 760, 860, 340)
+        d = ImageDraw.Draw(base)
+        d.rounded_rectangle((190, 1070, 890, 1150), radius=28, fill=ACCENT)
+        d.text((540, 1110), "安装版 EXE  ↓", font=font(38, True), fill=INK, anchor="mm")
+        d.rounded_rectangle((190, 1165, 890, 1245), radius=28,
+                            fill=(238, 233, 221, 255))
+        d.text((540, 1205), "绿色版 EXE  ↓", font=font(38, True), fill=INK, anchor="mm")
+        d.text((540, 1310), "desktoppet-download-00048.app.workbuddy.host",
+               font=font(30), fill=SOFT, anchor="mm")
 
-    return img
+    # 字幕：白底药丸，静态
+    d = ImageDraw.Draw(base)
+    sf = font(43, True)
+    lines = wrap(d, SEGS[idx]["text"], sf, 940)
+    sy = 1420
+    for line in lines[:3]:
+        w = d.textlength(line, font=sf)
+        x = (W - w) / 2
+        d.rounded_rectangle((x - 16, sy - 6, x + w + 16, sy + 58), radius=14,
+                            fill=(255, 255, 255, 190))
+        d.text((x, sy), line, font=sf, fill=INK)
+        sy += 68
+
+    # 底部进度条（仅进度随时间变化，无光影效果）
+    d.rounded_rectangle((72, 1832, 1008, 1840), radius=4, fill=(205, 197, 183, 255))
+    d.rounded_rectangle((72, 1832, 72 + int(936 * clamp(t / TOTAL)), 1840),
+                        radius=4, fill=(*ACCENT, 255))
+    d.text((72, 1862), "键盘猫咪 · DesktopPet", font=font(22), fill=SOFT)
+    pct = f"{int(t / TOTAL * 100):02d}%"
+    pw = d.textlength(pct, font=font(22))
+    d.text((1008 - pw, 1862), pct, font=font(22), fill=SOFT)
+
+    return base.convert("RGB")
 
 
 def main():
-    print(f"rendering {N} frames @ {W}x{H} {FPS}fps ...")
-    tmp = HERE / "_frames"
-    tmp.mkdir(exist_ok=True)
-    for i in range(N):
-        render_frame(i / FPS).save(tmp / f"f{i:05d}.png")
-        if i % 150 == 0:
-            print(f"  {i}/{N}")
-    cmd = [FFMPEG, "-y", "-v", "error",
-           "-framerate", str(FPS), "-i", str(tmp / "f%05d.png"),
-           "-i", str(AUDIO / "soundtrack.wav"),
-           "-map", "0:v", "-map", "1:a",
-           "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-           "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",
-           "-shortest", str(OUT)]
-    subprocess.run(cmd, check=True)
-    print("saved", OUT)
+    cmd = [
+        FFMPEG, "-y", "-v", "error",
+        "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+        "-i", str(AUDIO / "soundtrack.wav"),
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k", "-shortest", str(OUT),
+    ]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
+    try:
+        for i in range(N):
+            proc.stdin.write(render(i / FPS).tobytes())
+            if i % 300 == 0:
+                print(f"frame {i}/{N}", flush=True)
+        proc.stdin.close()
+        rc = proc.wait()
+    except Exception:
+        proc.kill()
+        raise
+    if rc != 0:
+        raise RuntimeError(f"ffmpeg exit {rc}")
+    print("saved", OUT, OUT.stat().st_size)
 
 
 if __name__ == "__main__":
