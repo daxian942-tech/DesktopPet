@@ -145,7 +145,7 @@
   .checkline input { width: 18px; height: 18px; accent-color: var(--accent); }
   .modal-actions { display: flex; gap: 10px; margin-top: 18px; }
   .modal-actions .btn { flex: 1; }
-  .btn:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; transform: none; pointer-events: none; }
   .monitor-section { padding: 18px 0 46px; }
   .monitor-grid { display: grid; grid-template-columns: 1.15fr .85fr; gap: 20px; align-items: stretch; }
   .monitor-shot {
@@ -303,7 +303,7 @@
     <label class="checkline" style="margin-top:16px"><input type="checkbox" id="starredCheck" /> 我已经给 GitHub 仓库点过 Star 了</label>
     <div class="modal-actions">
       <button class="btn ghost" id="cancelBtn">取消</button>
-      <button class="btn primary" id="continueBtn" disabled>继续下载</button>
+      <a class="btn primary" id="continueBtn" href="#" target="_blank" rel="noopener" aria-disabled="true">继续下载</a>
     </div>
   </div>
 </div>
@@ -315,10 +315,16 @@
   var continueBtn = document.getElementById('continueBtn');
   var pendingUrl = '';
 
+  function syncContinue() {
+    var ok = starred.checked && !!pendingUrl;
+    continueBtn.setAttribute('aria-disabled', ok ? 'false' : 'true');
+    continueBtn.href = ok ? pendingUrl : '#';
+  }
+
   function openDownload(url) {
     pendingUrl = url;
     starred.checked = false;
-    continueBtn.disabled = true;
+    syncContinue();
     overlay.classList.add('show');
   }
 
@@ -326,18 +332,24 @@
     btn.addEventListener('click', function () { openDownload(btn.getAttribute('data-download')); });
   });
 
-  starred.addEventListener('change', function () { continueBtn.disabled = !starred.checked; });
+  starred.addEventListener('change', syncContinue);
 
   document.getElementById('cancelBtn').addEventListener('click', function () {
     overlay.classList.remove('show');
     pendingUrl = '';
   });
 
-  continueBtn.addEventListener('click', function () {
-    if (!starred.checked || !pendingUrl) return;
-    window.open(pendingUrl, '_blank', 'noopener');
-    overlay.classList.remove('show');
-    pendingUrl = '';
+  continueBtn.addEventListener('click', function (e) {
+    if (!starred.checked || !pendingUrl) {
+      e.preventDefault();
+      return;
+    }
+    // 原生 <a target="_blank"> 导航，与 Star 按钮同一机制，避免 window.open 被拦截
+    window.setTimeout(function () {
+      overlay.classList.remove('show');
+      pendingUrl = '';
+      syncContinue();
+    }, 0);
   });
 
   overlay.addEventListener('click', function (e) {
@@ -352,11 +364,6 @@
       overlay.classList.remove('show');
       pendingUrl = '';
     }
-  });
-      } else {
-        btn.textContent = '请手动复制';
-      }
-    });
   });
 })();
 </script>
