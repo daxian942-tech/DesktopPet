@@ -188,6 +188,20 @@
     .features { grid-template-columns: 1fr; }
     .hero-card { display: none; }
   }
+
+  .duo-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .duo-card {
+    border: 1px solid var(--line); border-radius: 22px; overflow: hidden;
+    background: linear-gradient(160deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+    box-shadow: var(--shadow);
+  }
+  .duo-card img { width: 100%; display: block; }
+  .duo-card .duo-cap {
+    display: flex; justify-content: space-between; gap: 10px;
+    padding: 12px 16px 14px; color: var(--muted); font-size: 13px;
+  }
+  .duo-card .duo-cap b { color: var(--text); }
+  @media (max-width: 820px) { .duo-grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -212,8 +226,8 @@
       </div>
     </div>
     <div class="hero-card">
-      <img src="assets/hero-collage.png" alt="DesktopPet v1.0.5 真实运行截图：系统监控、黑猫打字与奶蛙桌宠" />
-      <div class="caption"><span><b>v1.0.5 真实运行截图</b> · 系统监控 / 黑猫 / 奶蛙</span><span>全部为软件实拍，非建模渲染</span></div>
+      <img src="assets/hero-collage.png" alt="DesktopPet 真实运行截图：猫咪与奶娃头顶显示 CPU、内存、实时网速与累计流量" />
+      <div class="caption"><span><b>真实运行截图</b> · 猫咪 &amp; 奶娃头顶实时监控</span><span>CPU / 内存 / 网速 / 流量 · 软件实拍</span></div>
     </div>
   </section>
 
@@ -234,6 +248,20 @@
     </div>
   </div>
 </section>
+
+  <section class="section" id="duo">
+    <div class="section-title"><h2>猫咪和奶娃，都帮你盯着电脑</h2><p>同一套监控条 · 两种陪伴</p></div>
+    <div class="duo-grid">
+      <div class="duo-card">
+        <img src="assets/monitor-cat.png" alt="猫咪桌宠头顶显示 CPU、内存、实时网速与累计流量的真实截图" />
+        <div class="duo-cap"><span><b>猫咪</b> · 黑猫 / 紫猫随时切换</span><span>CPU · 内存 · 网速 · 流量</span></div>
+      </div>
+      <div class="duo-card">
+        <img src="assets/monitor-naiwa.png" alt="奶娃桌宠头顶显示 CPU、内存、实时网速与累计流量的真实截图" />
+        <div class="duo-cap"><span><b>奶娃</b> · 奶蛙四帧表情演出</span><span>CPU · 内存 · 网速 · 流量</span></div>
+      </div>
+    </div>
+  </section>
 
 <section class="section" id="features">
   <div class="section-title"><h2>还有更多好玩的</h2><p>能看、能玩、能陪你工作</p></div>
