@@ -114,9 +114,9 @@ export class NaiwaRenderer {
 
     const size = 250 * layout.scale * (1 + breath * 0.012);
     // 官方手臂素材只留下臂 + 手，顶端 45px 透明渐隐，肩部从身体两侧自然接出。
-    const armH = size * 0.50;
+    const armH = size * 0.38;
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    const shoulderY = layout.baseY - size * 0.42;
+    const shoulderY = layout.baseY - size * 0.38;
 
     // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
     let leftTap = 0;
@@ -133,9 +133,9 @@ export class NaiwaRenderer {
     for (const side of [-1, 1] as const) {
       const tap = side === -1 ? leftTap : rightTap;
       ctx.save();
-      ctx.translate(layout.cx + side * size * 0.26, shoulderY + tap * 11);
+      ctx.translate(layout.cx + side * size * 0.24, shoulderY + tap * 11);
       ctx.scale(side, 1);
-      ctx.rotate(-side * 0.10 - side * tap * 0.06);
+      ctx.rotate(-side * 0.08 - side * tap * 0.06);
       ctx.drawImage(arm, -armW / 2, 0, armW, armH);
       ctx.restore();
     }

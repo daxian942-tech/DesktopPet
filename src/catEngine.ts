@@ -3647,15 +3647,15 @@ export class KuroCatEngine {
         baseY: this.catBaseY,
         scale: this.logicalW / LOGICAL_W,
       };
-      // 手臂在身体之前绘制：肩部切口被精灵遮住，双手自然落在键盘上。
-      // 敲击由真实按键时间驱动，停手归位，不再自行抖动。
-      naiwaRenderer.renderArms(ctx, naiwaLayout, breath, performance.now(), this.recentKeyTimes);
       naiwaRenderer.renderBody(
         ctx,
         naiwaLayout,
         fileEaterFx.getNaiwaFrame(),
         breath,
       );
+      // 手臂画在身体（含脚）之上一个图层：手从身侧伸出、盖在脚前方落到键盘上。
+      // 敲击由真实按键时间驱动，停手归位，不再自行抖动。
+      naiwaRenderer.renderArms(ctx, naiwaLayout, breath, performance.now(), this.recentKeyTimes);
       drawCareScene2D(ctx, {
         cx: this.catCenterX,
         cy: this.catBaseY + 8,
@@ -3665,6 +3665,11 @@ export class KuroCatEngine {
         amt: careAmt,
       });
       ctx.restore();
+      // 奶娃和其他动物一样打字输出字母气泡（之前这个分支提前 return 漏掉了）。
+      if (this.showKeyBubbles && !this.privacyMode) {
+        this.drawKeyBubbles(ctx);
+        this.drawMouseBadges(ctx);
+      }
       ctx.restore();
       return;
     }
