@@ -44,11 +44,9 @@ def ease(x):
     return x * x * (3 - 2 * x)
 
 
-# ---- 素材：黑猫为本次生成图（裁掉右下角水印），奶蛙/双角色为工程现成图 ----
-GEN = HERE / "generated"
-CAT_KEYBOARD = GEN / "cat_keyboard.png"
-CAT_MONITOR = GEN / "cat_monitor.png"
-CAT_WAVE = GEN / "cat_wave.png"
+# ---- 素材：全部使用工程已有的图片，不再使用 AI 生成图 ----
+CAT_COVER = ROOT / "交付产物/DesktopPet-猫咪新功能-抖音封面.jpg"
+CAT_MONITOR_SRC = ROOT / "交付产物/DesktopPet-监控图-猫咪.png"
 FROG_CARD = ROOT / "交付产物/DesktopPet-监控图-奶娃.png"
 DUO = ROOT / "交付产物/DesktopPet-下载页-主视觉.png"
 
@@ -75,9 +73,18 @@ def cover_image(im):
     return im.crop((x, y, x + W, y + H))
 
 
-def load_cat(path):
-    im = Image.open(path).convert("RGB")
-    return cover_image(im.crop((0, 0, im.width, im.height - 100)))
+def load_cat_hero():
+    # 工程现成封面，只取黑猫 + 键盘区域，去掉上下文字
+    im = Image.open(CAT_COVER).convert("RGB").crop((250, 340, 850, 1090))
+    im = cover_image(im)
+    # 压暗一点，和深色宣传片风格统一
+    return Image.blend(im, Image.new("RGB", (W, H), DARK), 0.55)
+
+
+def load_cat_monitor():
+    # 工程现成监控卡，去掉顶部标题和底部说明
+    im = Image.open(CAT_MONITOR_SRC).convert("RGB").crop((20, 75, 640, 675))
+    return cover_image(im)
 
 
 def load_frog():
@@ -86,23 +93,27 @@ def load_frog():
     return cover_image(im.crop((25, 82, 635, 660)))
 
 
+_cat_hero = load_cat_hero()
+_cat_monitor = load_cat_monitor()
+_frog = load_frog()
+
 BASE = [
-    load_cat(CAT_KEYBOARD),   # 0 键盘猫热点
-    load_cat(CAT_WAVE),       # 1 vibe coding 桌宠
-    load_cat(CAT_MONITOR),    # 2 升级优化
-    load_cat(CAT_KEYBOARD),   # 3 打字互动
-    load_cat(CAT_MONITOR),    # 4 系统监控
-    load_frog(),              # 5 奶蛙出场
-    load_frog(),              # 6 奶蛙打字监控
-    load_cat(CAT_WAVE),       # 7 免费持续更新
-    load_cat(CAT_KEYBOARD),   # 8 结尾卡背景
+    _cat_hero,     # 0 键盘猫热点
+    _cat_hero,     # 1 vibe coding 桌宠
+    _cat_monitor,  # 2 升级优化
+    _cat_hero,     # 3 打字互动
+    _cat_monitor,  # 4 系统监控
+    _frog,         # 5 奶蛙出场
+    _frog,         # 6 奶蛙打字监控
+    _cat_hero,     # 7 免费持续更新
+    _cat_hero,     # 8 结尾卡背景
 ]
 
 # 底部压暗遮罩：保证大字和小字都清晰
 SHADE_ALPHA = Image.new("L", (W, H), 0)
 _sd = ImageDraw.Draw(SHADE_ALPHA)
 for _y in range(H):
-    _a = int(38 + 205 * clamp((_y - 520) / (H - 520)) ** 1.35)
+    _a = int(78 + 172 * clamp((_y - 520) / (H - 520)) ** 1.35)
     _sd.line([(0, _y), (W, _y)], fill=_a)
 SHADE = Image.new("RGB", (W, H), DARK)
 
