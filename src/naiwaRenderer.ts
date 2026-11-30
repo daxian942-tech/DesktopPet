@@ -115,17 +115,12 @@ export class NaiwaRenderer {
 
     const size = 250 * layout.scale * (1 + breath * 0.012);
     // reach: 0=收手贴身侧, 1=伸手到键盘。typingEnergy 本身已平滑，停手自动收回。
-    // 手的长度固定，不随打字速度变长；打字时只把整只手平移到键盘上。
-    // reach 用 typingEnergy*4 让一开始打字手就直接到位，停手才收回身侧。
-    // 待机时旋转更大、起点更贴身体两侧，让渐隐段藏进身体轮廓、不竖在肚子前。
-    const reach = Math.max(0, Math.min(1, typingEnergy * 4));
-    const armH = size * 0.50;
+    const reach = Math.max(0, Math.min(1, typingEnergy));
+    const armH = size * (0.30 + 0.20 * reach);
     const armW = armH * (arm.naturalWidth / arm.naturalHeight);
-    // 起点更靠身体中心(0.18)让渐隐段藏进身体，配合外张角 0.30 手正好落在身体两侧、稍往内弯。
-    const anchorX = 0.18 + 0.10 * reach;
+    const anchorX = 0.28 + 0.01 * reach;
     const anchorY = 0.52 - 0.10 * reach;
-    // 待机外张 0.30 手贴身体两侧；打字收成 0.09 手落到键盘上。
-    const rot = 0.30 - 0.21 * reach;
+    const rot = 0.01 + 0.09 * reach;
 
     // 最近的按键交给最近使用的手：偶数次索引给左手，奇数次给右手，形成交替。
     let leftTap = 0;
@@ -144,9 +139,7 @@ export class NaiwaRenderer {
       ctx.save();
       ctx.translate(layout.cx + side * size * anchorX, layout.baseY - size * anchorY + tap * 11);
       ctx.scale(side, 1);
-      // 注意：scale(side,1) 后局部 +x 对左右手都指向身体外侧，旋转统一用 -rot。
-      // 之前用 -side*rot 会把左手转向内侧、压在肚子前，这是手不对称的根因。
-      ctx.rotate(-rot - tap * 0.06);
+      ctx.rotate(-side * rot - side * tap * 0.06);
       ctx.drawImage(arm, -armW / 2, 0, armW, armH);
       ctx.restore();
     }
