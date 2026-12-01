@@ -156,7 +156,7 @@ function saveDismissedVersion(version: string): void {
   }
 }
 
-let appVersion = '1.0.7';
+let appVersion = '1.0.8';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
@@ -235,6 +235,12 @@ function getHandoverController(): HandoverController {
       {
         // 隐私模式必须立即中断动画（避免桌宠在密码界面做换肤过场）。
         isInterrupted: () => privacyActive,
+        // 过场层接管画面：藏起底层 canvas，避免换皮后的新动物从过场层透明处透出。
+        beginCover: () => {
+          if (active3d) canvas3d.classList.add('hidden');
+          else canvas.classList.add('hidden');
+          handoverCanvas.classList.remove('hidden');
+        },
         finish: () => {
           // 换肤本身由 syncEngine3DState/applySettingsPatch 完成，这里只收尾动画层：
           // 隐藏覆盖、恢复底层 3D canvas（动画期间隐藏以避免新动物透出重叠）。
@@ -1548,27 +1554,152 @@ function isSpecialSkin(id: string): boolean {
   return id === 'dafeiyu' || id === 'naiwa';
 }
 
-/** 启动换肤过场：隐藏底层 canvas，避免换肤后的新动物从过场层透明处透出。 */
-function startHandover(from: CatSkinConfig, to: CatSkinConfig): void {
+/** 最近一次已经播过交接的动物 id：内联菜单先换皮、随后 Rust 广播回来时用它去重，防止播两遍。 */
+let handoverPlayedFor: string | null = null;
+
+/** 把一张真实渲染帧按 1:1 冻到过场层上（抓新动物那一帧的空档里先顶住画面）。 */
+function freezeHandoverFrame(frame: HTMLCanvasElement): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = handoverCanvas.clientWidth || window.innerWidth;
+  const h = handoverCanvas.clientHeight || window.innerHeight;
+  const pw = Math.max(1, Math.round(w * dpr));
+  const ph = Math.max(1, Math.round(h * dpr));
+  if (handoverCanvas.width !== pw || handoverCanvas.height !== ph) {
+    handoverCanvas.width = pw;
+    handoverCanvas.height = ph;
+  }
+  const ctx = handoverCanvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(frame, 0, 0, w, h);
+}
+
+/**
+ * 播放换动物交接过场：原来的动物离开、切换后的动物进来，
+ * 画面不再重画，全部搬桌面上的真实渲染帧（3D 抓帧 / 2D 同源重绘）。
+ * @param fromFrame 3D 模式下换皮**之前**抓到的旧动物真帧（2D 模式传 null）。
+ */
+async function startHandover(
+  from: CatSkinConfig,
+  to: CatSkinConfig,
+  fromFrame: HTMLCanvasElement | null,
+): Promise<void> {
+  const use3d = active3d && Boolean(engine3d);
+  // 3D 抓不到旧动物真帧就宁可不播：直接换皮，也不要糊一只和桌面不一样的动物出来。
+  if (use3d && !fromFrame) return;
+
   if (active3d) canvas3d.classList.add('hidden');
   else canvas.classList.add('hidden');
   handoverCanvas.classList.remove('hidden');
-  getHandoverController().transitionTo(to, from);
+
+  let toFrame: HTMLCanvasElement | null = null;
+  if (use3d && engine3d) {
+    // 引擎此时已经是新皮肤（底层 canvas 已隐藏），再抓一张新动物的真帧。
+    // 抓帧要等下一帧渲染，这期间先用旧帧冻住画面，避免闪一下空白。
+    if (fromFrame) freezeHandoverFrame(fromFrame);
+    toFrame = await engine3d.capturePetFrame();
+    if (!toFrame && active3d) {
+      // 兜底：个别环境下 display:none 的 canvas 抓不到帧，短暂放回底层再抓一次，
+      // 覆盖层仍冻着旧画面，这一帧的差异肉眼几乎看不出来。
+      canvas3d.classList.remove('hidden');
+      toFrame = await engine3d.capturePetFrame();
+      if (active3d) canvas3d.classList.add('hidden');
+    }
+    if (!toFrame) {
+      // 新动物抓帧失败：收掉覆盖层，把画面交回引擎。
+      handoverCanvas.classList.add('hidden');
+      if (active3d) canvas3d.classList.remove('hidden');
+      else canvas.classList.remove('hidden');
+      return;
+    }
+  }
+
+  getHandoverController().transitionTo(
+    to,
+    from,
+    use3d ? { fromFrame, toFrame } : undefined,
+  );
+}
+
+/** 两组皮肤之间是否值得播交接过场（专属形象走独立渲染，不参与）。 */
+function shouldHandoverBreed(fromId: string, toId: string): boolean {
+  if (!fromId || !toId || fromId === toId) return false;
+  return !isSpecialSkin(fromId) && !isSpecialSkin(toId);
 }
 
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   if (patch.renderMode === '3d' && hardwareWebglAvailable) {
     webgl3dUnavailable = false;
   }
+  // 换动物的关键顺序：画面上「离开的那只」必须趁引擎还是旧皮肤时抓，
+  // 一旦 syncMenuUI() 跑完引擎就换成新肤色了，再抓只会抓到新动物。
+  const prevBreedId = settings.catBreed;
+  const nextBreedId = patch.catBreed;
+  const breedChanged = Boolean(nextBreedId && shouldHandoverBreed(prevBreedId, nextBreedId));
+  const fromFrame =
+    breedChanged && active3d && engine3d ? await engine3d.capturePetFrame() : null;
+
   const seq = ++settingsPatchSeq;
   settings = { ...settings, ...patch };
   syncMenuUI();
+  if (breedChanged) {
+    const from = catList.find((c) => c.id === prevBreedId) ?? null;
+    const to = catList.find((c) => c.id === nextBreedId) ?? null;
+    if (from && to) {
+      // 先记下已播目标：紧接着 Rust 广播回来的同一笔设置不该再播一遍。
+      handoverPlayedFor = to.id;
+      void startHandover(from, to, fromFrame);
+    }
+  }
   const updated = await invoke<AppSettings>('update_settings', { patch: settings });
   if (seq !== settingsPatchSeq) return;
   settings = updated;
   syncMenuUI();
-  // 交接动画不再在这里直接触发：Rust 的 update_settings 会把落盘设置广播回来，
-  // 统一由下方 kuro-settings 监听播放，主窗口内联菜单与独立设置窗口走同一条路径。
+}
+
+/**
+ * 接收 Rust 广播回来的落盘设置（独立设置窗口 / 内联菜单回执都走这里）。
+ * 换动物时同样先抓旧动物真帧再落设置——广播到达时引擎一般还停在旧皮肤上。
+ */
+async function applyIncomingSettings(next: AppSettings): Promise<void> {
+  const prevLock = lastKnownLockState;
+  const prevRenderMode = settings.renderMode;
+  const prevBreedId = confirmedBreedId;
+  const nextBreedId = next.catBreed;
+  // 内联菜单那条路已经在本地换皮并播过过场，这里只同步数据。
+  const alreadyPlayed = Boolean(nextBreedId && handoverPlayedFor === nextBreedId);
+  if (alreadyPlayed) handoverPlayedFor = null;
+  const breedChanged = !alreadyPlayed && shouldHandoverBreed(prevBreedId, nextBreedId);
+  const fromFrame =
+    breedChanged && active3d && engine3d ? await engine3d.capturePetFrame() : null;
+
+  settings = next;
+  if (nextBreedId) confirmedBreedId = nextBreedId;
+  if (prevRenderMode === '2d' && settings.renderMode !== '2d' && hardwareWebglAvailable) {
+    webgl3dUnavailable = false;
+  }
+  lastKnownLockState = settings.clickThroughLocked;
+  syncMenuUI();
+  if (breedChanged) {
+    const from = catList.find((c) => c.id === prevBreedId) ?? null;
+    const to = catList.find((c) => c.id === nextBreedId) ?? null;
+    if (from && to) void startHandover(from, to, fromFrame);
+  }
+  if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
+    if (settings.clickThroughLocked) {
+      showUpdateToast(formatLockedToastText(false), {
+        showUnlock: true,
+        autoHideMs: 4200,
+        kind: 'transient',
+      });
+    } else {
+      showUpdateToast(
+        window.innerWidth < 260 ? '🔓' : `🔓 ${t('toast.unlocked')}`,
+        { autoHideMs: 2200, kind: 'transient' },
+      );
+    }
+  }
 }
 
 async function copyMcpConfig(): Promise<void> {
@@ -2040,42 +2171,7 @@ async function bootstrap(): Promise<void> {
   });
 
   await listen<AppSettings>('kuro-settings', (ev) => {
-    const prevLock = lastKnownLockState;
-    const prevRenderMode = settings.renderMode;
-    const prevBreedId = confirmedBreedId;
-    const nextBreedId = ev.payload.catBreed;
-    settings = ev.payload;
-    if (nextBreedId) confirmedBreedId = nextBreedId;
-    if (prevRenderMode === '2d' && settings.renderMode !== '2d' && hardwareWebglAvailable) {
-      webgl3dUnavailable = false;
-    }
-    lastKnownLockState = settings.clickThroughLocked;
-    syncMenuUI();
-    // 换动物统一在这里播放交接过场：主窗口内联菜单和独立设置窗口都由
-    // update_settings 把落盘设置广播回来，只有这一条触发路径，不会重复播放。
-    if (
-      prevBreedId !== nextBreedId &&
-      prevBreedId && nextBreedId &&
-      !isSpecialSkin(prevBreedId) && !isSpecialSkin(nextBreedId)
-    ) {
-      const from = catList.find((c) => c.id === prevBreedId);
-      const to = catList.find((c) => c.id === nextBreedId);
-      if (from && to) startHandover(from, to);
-    }
-    if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
-      if (settings.clickThroughLocked) {
-        showUpdateToast(formatLockedToastText(false), {
-          showUnlock: true,
-          autoHideMs: 4200,
-          kind: 'transient',
-        });
-      } else {
-        showUpdateToast(
-          window.innerWidth < 260 ? '🔓' : `🔓 ${t('toast.unlocked')}`,
-          { autoHideMs: 2200, kind: 'transient' },
-        );
-      }
-    }
+    void applyIncomingSettings(ev.payload);
   });
 
   await listen<CatSkinConfig[]>('kuro-cats', (ev) => {

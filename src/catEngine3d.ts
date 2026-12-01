@@ -893,6 +893,8 @@ export class KuroCatEngine3D {
 
   private rafId: number | null = null;
   private idleTimer: number | null = null;
+  /** 换肤交接用的单帧抓取回调：渲染完成后在回调内拷贝一帧（隐藏键盘）。 */
+  private pendingPetCapture: ((frame: HTMLCanvasElement | null) => void) | null = null;
   private isIdlePacing = false;
   private lastFrameMs = 0;
   private directRafPrevMs = 0;
@@ -2776,6 +2778,30 @@ export class KuroCatEngine3D {
     this.rafId = requestAnimationFrame(this.renderFrame);
   }
 
+  /**
+   * 抓一张只含当前动物的透明底真实渲染帧（换肤交接用）。
+   * 在下一帧渲染完成后立即拷贝，避免 WebGL 绘制缓冲区被清空；
+   * 超时或上下文异常时返回 null，由调用方降级为直接换肤。
+   */
+  public capturePetFrame(): Promise<HTMLCanvasElement | null> {
+    if (this.disposed) return Promise.resolve(null);
+    if (this.rafId === null && this.idleTimer === null) this.start();
+    if (this.pendingPetCapture) this.pendingPetCapture(null);
+    return new Promise((resolve) => {
+      let timer: number | null = null;
+      const done = (frame: HTMLCanvasElement | null) => {
+        if (timer !== null) window.clearTimeout(timer);
+        resolve(frame);
+      };
+      timer = window.setTimeout(() => {
+        if (this.pendingPetCapture === done) this.pendingPetCapture = null;
+        resolve(null);
+      }, 800);
+      this.pendingPetCapture = done;
+      this.wakeRendering();
+    });
+  }
+
   public stop(): void {
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -2859,6 +2885,23 @@ export class KuroCatEngine3D {
     this.renderer.render(this.scene, this.camera);
 
     if (this.rafId !== frameId) return;
+
+    if (this.pendingPetCapture) {
+      const done = this.pendingPetCapture;
+      this.pendingPetCapture = null;
+      const deskVisible = this.desk.deskGroup.visible;
+      // 交接动画只搬动物：临时藏起键盘 / 鼠标，抓一张透明底的真实渲染帧。
+      this.desk.deskGroup.visible = false;
+      this.renderer.render(this.scene, this.camera);
+      const frame = document.createElement('canvas');
+      frame.width = this.canvas.width;
+      frame.height = this.canvas.height;
+      const frameCtx = frame.getContext('2d');
+      if (frameCtx) frameCtx.drawImage(this.canvas, 0, 0);
+      this.desk.deskGroup.visible = deskVisible;
+      this.renderer.render(this.scene, this.camera);
+      done(frameCtx ? frame : null);
+    }
 
     const headsetSettling =
       Math.abs(this.sHeadset.v) > 0.02 ||
