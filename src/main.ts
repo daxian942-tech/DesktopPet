@@ -219,6 +219,8 @@ let settings: AppSettings = {
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
+/** 最近一次已落盘的动物 id：换肤过场统一由 kuro-settings 广播驱动，本地 patch 与跨窗口设置不会重复播放。 */
+let confirmedBreedId = settings.catBreed;
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement;
 let canvas3d = document.getElementById('pet-canvas-3d') as HTMLCanvasElement;
@@ -1541,17 +1543,23 @@ async function confirmTailPicker(): Promise<void> {
   syncMenuUI();
 }
 
+/** 奶娃 / 大肥鱼是专属形象，使用独立渲染，不参与通用 2D 交接过场。 */
+function isSpecialSkin(id: string): boolean {
+  return id === 'dafeiyu' || id === 'naiwa';
+}
+
+/** 启动换肤过场：隐藏底层 canvas，避免换肤后的新动物从过场层透明处透出。 */
+function startHandover(from: CatSkinConfig, to: CatSkinConfig): void {
+  if (active3d) canvas3d.classList.add('hidden');
+  else canvas.classList.add('hidden');
+  handoverCanvas.classList.remove('hidden');
+  getHandoverController().transitionTo(to, from);
+}
+
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   if (patch.renderMode === '3d' && hardwareWebglAvailable) {
     webgl3dUnavailable = false;
   }
-  // 换肤交接动画：记录旧皮肤，在设置真正落盘后播放过场。
-  const prevBreed = patch.catBreed && patch.catBreed !== settings.catBreed
-    ? (catList.find((c) => c.id === settings.catBreed) ?? null)
-    : null;
-  const nextBreed = patch.catBreed
-    ? (catList.find((c) => c.id === patch.catBreed) ?? null)
-    : null;
   const seq = ++settingsPatchSeq;
   settings = { ...settings, ...patch };
   syncMenuUI();
@@ -1559,16 +1567,8 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   if (seq !== settingsPatchSeq) return;
   settings = updated;
   syncMenuUI();
-  // 3D 模式且确实换了动物时播放交接过场；2D / 特殊形象（奶娃/大肥鱼）跳过。
-  // 交接动画用 2D 渲染器，2D/3D 模式通用；奶娃/大肥鱼等专属形象跳过。
-  const isSpecialSkin = (id: string) => id === 'dafeiyu' || id === 'naiwa';
-  if (prevBreed && nextBreed && !isSpecialSkin(prevBreed.id) && !isSpecialSkin(nextBreed.id)) {
-    // 动画期间隐藏底层 canvas，避免换肤后的新动物从过场层透明处透出。
-    if (active3d) canvas3d.classList.add('hidden');
-    else canvas.classList.add('hidden');
-    handoverCanvas.classList.remove('hidden');
-    getHandoverController().transitionTo(nextBreed, prevBreed);
-  }
+  // 交接动画不再在这里直接触发：Rust 的 update_settings 会把落盘设置广播回来，
+  // 统一由下方 kuro-settings 监听播放，主窗口内联菜单与独立设置窗口走同一条路径。
 }
 
 async function copyMcpConfig(): Promise<void> {
@@ -1901,6 +1901,8 @@ async function bootstrap(): Promise<void> {
       })),
     ]);
     settings = loadedSettings;
+    // 启动时的磁盘设置不算一次「换动物」，先把确认基准对齐，避免误播过场。
+    confirmedBreedId = loadedSettings.catBreed;
     adminStatus = loadedAdmin;
     lastKnownLockState = settings.clickThroughLocked;
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {
@@ -2040,12 +2042,26 @@ async function bootstrap(): Promise<void> {
   await listen<AppSettings>('kuro-settings', (ev) => {
     const prevLock = lastKnownLockState;
     const prevRenderMode = settings.renderMode;
+    const prevBreedId = confirmedBreedId;
+    const nextBreedId = ev.payload.catBreed;
     settings = ev.payload;
+    if (nextBreedId) confirmedBreedId = nextBreedId;
     if (prevRenderMode === '2d' && settings.renderMode !== '2d' && hardwareWebglAvailable) {
       webgl3dUnavailable = false;
     }
     lastKnownLockState = settings.clickThroughLocked;
     syncMenuUI();
+    // 换动物统一在这里播放交接过场：主窗口内联菜单和独立设置窗口都由
+    // update_settings 把落盘设置广播回来，只有这一条触发路径，不会重复播放。
+    if (
+      prevBreedId !== nextBreedId &&
+      prevBreedId && nextBreedId &&
+      !isSpecialSkin(prevBreedId) && !isSpecialSkin(nextBreedId)
+    ) {
+      const from = catList.find((c) => c.id === prevBreedId);
+      const to = catList.find((c) => c.id === nextBreedId);
+      if (from && to) startHandover(from, to);
+    }
     if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
       if (settings.clickThroughLocked) {
         showUpdateToast(formatLockedToastText(false), {
