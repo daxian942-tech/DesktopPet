@@ -41847,19 +41847,16 @@ void main() {
      * 超时或上下文异常时返回 null，由调用方降级为直接换肤。
      */
     capturePetFrame() {
-      console.log("[cap] called raf=", this.rafId, "idle=", this.idleTimer, "disposed=", this.disposed);
       if (this.disposed) return Promise.resolve(null);
       if (this.rafId === null && this.idleTimer === null) this.start();
       if (this.pendingPetCapture) this.pendingPetCapture(null);
       return new Promise((resolve) => {
         let timer = null;
         const done = (frame) => {
-          console.log("[cap] done frame=", Boolean(frame));
           if (timer !== null) window.clearTimeout(timer);
           resolve(frame);
         };
         timer = window.setTimeout(() => {
-          console.log("[cap] TIMEOUT");
           if (this.pendingPetCapture === done) this.pendingPetCapture = null;
           resolve(null);
         }, 800);
@@ -41924,7 +41921,6 @@ void main() {
       }
     }
     renderFrame = (nowMs) => {
-      if (this.pendingPetCapture) console.log("[cap] frame tick, pending=", Boolean(this.pendingPetCapture), "raf=", this.rafId);
       if (this.disposed) return;
       const frameId = this.rafId;
       const workStart = performance.now();
