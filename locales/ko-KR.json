@@ -5,7 +5,7 @@
     "code": "ko-KR"
   },
   "menu": {
-    "sys_initial_edition": "버전 · v1.0.5",
+    "sys_initial_edition": "버전 · v1.0.6",
     "sys_running": "실행 중",
     "sys_group_basic": "기본",
     "sys_group_actions": "빠른 작업",
@@ -147,7 +147,6 @@
     "frog": "🐸 개구리",
     "chiikawa": "🐹 치이카와",
     "grasscow": "🐮 그래스 카우",
-    "milkdragon": "🐲 밀크 드래곤",
     "capybara": "🦫 카피바라 루루",
     "loopy": "🩷 루피",
     "bubu": "🧸 이얼 부부"

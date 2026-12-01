@@ -31,15 +31,25 @@ html.win7-ulw-mode .tail-picker-bar {
 }
 
 #pet-canvas,
-#pet-canvas-3d {
+#pet-canvas-3d,
+#handover-canvas {
   display: block;
   width: 100vw;
   height: 100vh;
   background: transparent;
 }
 
+/* 交接动画覆盖层：只播放时显示，鼠标穿透，不干扰桌宠交互。 */
+#handover-canvas {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
 #pet-canvas.hidden,
 #pet-canvas-3d.hidden,
+#handover-canvas.hidden,
 .menu-scale-row.hidden {
   display: none !important;
 }

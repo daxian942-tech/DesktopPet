@@ -924,7 +924,7 @@ export class KuroCatEngine3D {
   private systemVibe = { cpu: 0, mem: 0, net: 0 };
   /** 照顾场景道具（碗 / 水碗 / 球 / 洗澡水），挂在 scene 上，猫和非猫共用。 */
   private careScene!: CareScene3DHandle;
-  /** 猫 / 12 只动物共用的跳跃状态机，2D 引擎也有一个同样的实例 */
+  /** 猫 / 11 只动物共用的跳跃状态机，2D 引擎也有一个同样的实例 */
   private readonly jump = new JumpMotion();
   /** 照顾道具的地面锚点：抵消跳跃上移，碗和水留在桌面 */
   private readonly careGroundPos = new THREE.Vector3();
@@ -2111,9 +2111,6 @@ export class KuroCatEngine3D {
     } else if (species === 'grasscow') {
       earShape = 'horn';
       earScale = 0.74;
-    } else if (species === 'milkdragon') {
-      earShape = 'horn';
-      earScale = 0.56;
     } else if (species === 'capybara') {
       earShape = 'round';
       earScale = 0.5;
@@ -2129,7 +2126,6 @@ export class KuroCatEngine3D {
     const TAIL_MUL: Partial<Record<string, number>> = {
       fox: 2.05,
       loopy: 2.0,
-      milkdragon: 1.85,
       bunny: 1.55,
       capybara: 1.5,
       bubu: 1.35,
@@ -2182,15 +2178,6 @@ export class KuroCatEngine3D {
         [0.98, -0.24, -0.16],
         [0.94, -0.4, -0.14],
         [0.86, -0.5, -0.12],
-      ],
-      // Dragon tail: short, thick, curled up.
-      milkdragon: [
-        [0.54, 0.22, -0.14],
-        [0.74, 0.26, -0.16],
-        [0.9, 0.38, -0.16],
-        [0.98, 0.52, -0.14],
-        [1.0, 0.62, -0.12],
-        [0.96, 0.68, -0.1],
       ],
       // Capybara: barely-there stub.
       capybara: [
@@ -2350,24 +2337,6 @@ export class KuroCatEngine3D {
         [0.84, 0.68],
         [0.8, 0.92],
         [0.74, 1.12],
-        [0.72, 1.3],
-        [0.8, 1.48],
-        [0.82, 1.66],
-        [0.72, 1.84],
-        [0.46, 1.94],
-        [0.0, BODY_H],
-      ];
-    } else if (species === 'milkdragon') {
-      // Chubby pear-shaped dragon: very round belly, short neck, big head.
-      ctrlPts = [
-        [0.0, 0.0],
-        [0.52, 0.006],
-        [0.72, 0.06],
-        [0.86, 0.2],
-        [0.92, 0.44],
-        [0.9, 0.68],
-        [0.84, 0.92],
-        [0.76, 1.12],
         [0.72, 1.3],
         [0.8, 1.48],
         [0.82, 1.66],
@@ -2962,7 +2931,7 @@ export class KuroCatEngine3D {
     }, sleepMs);
   };
 
-  /** 按住往下拖蓄力：进入下蹲姿态（猫 / 12 只动物通用） */
+  /** 按住往下拖蓄力：进入下蹲姿态（猫 / 11 只动物通用） */
   public beginJumpCharge(): void {
     this.jump.beginCharge();
   }
@@ -4411,7 +4380,7 @@ export class KuroCatEngine3D {
     }
 
     // 跳跃：角色根节点整体上移 + 挤压拉伸。键盘挂在 scene 上不跟随；
-    // speciesModels.syncFrom() 会把 position / rotation / scale 复制给 12 只独立动物，
+    // speciesModels.syncFrom() 会把 position / rotation / scale 复制给 11 只独立动物，
     // 因此猫、大肥鱼和所有动物共用同一套跳跃动作。
     const liftWorld = jumpPose.lift * JUMP_LIFT_3D;
     const crouchWorld = jumpPose.crouch * JUMP_CROUCH_3D;

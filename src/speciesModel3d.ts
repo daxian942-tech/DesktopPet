@@ -64,7 +64,7 @@ interface HandPose {
   typeRotZ?: number;
   /** 收起时整只手的缩放：缩成贴身小圆爪 */
   restScale: number;
-  /** 收起时额外的纵向压缩：手臂变短变粗（奶龙抱胸臂用），不填则等比缩放 */
+  /** 收起时额外的纵向压缩：手臂变短变粗，不填则等比缩放 */
   restScaleY?: number;
 }
 
@@ -153,7 +153,6 @@ const TYPING_HAND_SHOULDER_Y: Partial<Record<NonCatSpecies, number>> = {
   penguin: 1.02,
   frog: 0.54,
   chiikawa: 0.78,
-  milkdragon: 0.80,
   loopy: 0.82,
   bubu: 0.82,
 };
@@ -455,7 +454,7 @@ export class IndependentSpecies3D {
         } else {
           limb.node.scale.setScalar(s);
         }
-        // 只有显式定制了 restRotZ 的物种（奶龙抱胸臂）才插值 Z 倾角，
+        // 只有显式定制了 restRotZ 的物种才插值 Z 倾角，
         // 其余物种保持原来的外撇 splay，行为完全不变。
         if (hp.restRotZ !== undefined) {
           const tz = hp.typeRotZ ?? limb.rotation.z;
@@ -501,7 +500,7 @@ export class IndependentSpecies3D {
     // 系统负载氛围：叠加在每帧基准值之上（上面的循环每帧都会 copy 回基准，不会累积）
     const v = this.systemVibe;
     if (v.cpu < 0.01 && v.mem < 0.01 && v.net < 0.01) return;
-    // 网速活跃度：轻微左右摇 + 抬头，让 12 只动物在「有流量」时更有精神
+    // 网速活跃度：轻微左右摇 + 抬头，让 11 只动物在「有流量」时更有精神
     if (this.body) {
       this.body.node.rotation.z += Math.sin(time * 11) * v.net * 0.035;
       this.body.node.scale.x *= 1 + v.mem * 0.14;
@@ -639,7 +638,7 @@ export class IndependentSpecies3D {
     detail = 24,
   ): THREE.Mesh {
     // 扁平赛璐璐不需要 1280 三角的均匀球：低面数 + 色块明暗反而更像插画。
-    // 几何按细分参数缓存共享，12 只动物不再各自重复上传顶点数据。
+    // 几何按细分参数缓存共享，11 只动物不再各自重复上传顶点数据。
     const seg = Math.max(8, Math.round(detail * 0.62));
     const rings = Math.max(6, Math.round(seg * 0.68));
     const geometry = this.cachedGeometry(
@@ -986,7 +985,6 @@ export class IndependentSpecies3D {
    *   兔子   高频快速啄食（三连点）
    *   企鹅   直头啄食，身体微前倾
    *   青蛙   鼓腮吞咽
-   *   奶龙   捧着吃、满足地晃
    *   吉伊   胆怯地小口吃
    *   露比   抱着吃、耳朵抖
    *   布布   瘫着嚼、头一点一点
@@ -1002,7 +1000,7 @@ export class IndependentSpecies3D {
     // 咀嚼 / 啄食节拍：不同物种频率不同
     const chewHz: Partial<Record<AnimalSpecies, number>> = {
       grasscow: 2.6, dog: 5.2, fox: 4.6, panda: 3.0, bunny: 7.5,
-      penguin: 5.5, frog: 3.4, milkdragon: 3.2, chiikawa: 5.0,
+      penguin: 5.5, frog: 3.4, chiikawa: 5.0,
       capybara: 2.8, loopy: 4.0, bubu: 2.2,
     };
     const hz = chewHz[sp] ?? 3.5;
@@ -1042,11 +1040,6 @@ export class IndependentSpecies3D {
           h.position.y += (isDrink ? 0.03 : 0.015) * amt + chew * 0.02;
           h.rotation.x -= 0.06 * amt;
           break;
-        case 'milkdragon':
-          // 奶龙：捧着吃，满足地左右晃
-          h.rotation.z += Math.sin(time * 2.4) * 0.09 * amt;
-          h.rotation.x += (0.10 + chew * 0.06) * amt;
-          break;
         case 'chiikawa':
           // 吉伊：胆怯小口，缩着吃
           h.rotation.x += (0.14 + chew * 0.05) * amt;
@@ -1072,7 +1065,7 @@ export class IndependentSpecies3D {
     }
 
     // 前肢：直立动物把爪子抬到嘴边（捧着吃），四足动物前腿微屈
-    const upright = sp === 'milkdragon' || sp === 'chiikawa' || sp === 'loopy'
+    const upright = sp === 'chiikawa' || sp === 'loopy'
       || sp === 'bubu' || sp === 'penguin' || sp === 'bunny' || sp === 'cat';
     for (const limb of this.limbs) {
       if (!limb.front) continue;
@@ -1333,17 +1326,16 @@ export class IndependentSpecies3D {
       case 'frog': this.buildFrog(); break;
       case 'chiikawa': this.buildChiikawa(); break;
       case 'grasscow': this.buildGrassCow(); break;
-      case 'milkdragon': this.buildMilkDragon(); break;
       case 'capybara': this.buildCapybara(); break;
       case 'loopy': this.buildLoopy(); break;
       case 'bubu': this.buildBubu(); break;
     }
 
     // 统一补齐打字手：四足类在各自 build 里已经用 frontHand 建了手；
-    // 正面坐姿 / 趴姿类（兔子、企鹅、青蛙、吉伊卡哇、奶龙、露比、布布）
+    // 正面坐姿 / 趴姿类（兔子、企鹅、青蛙、吉伊卡哇、露比、布布）
     // 原来只有贴身的小手 / 鳍 / 蹼，敲键盘时根本够不到键盘。
     // 这里把它们降级为静态装饰，再补一对伸向键帽的手，
-    // 保证 12 只动物打字时手都实实在在按在键盘上。
+    // 保证 11 只动物打字时手都实实在在按在键盘上。
     if (!this.hasTypingHands) {
       for (const limb of this.limbs) limb.arm = false;
       const p = this.palette!;
@@ -1352,29 +1344,16 @@ export class IndependentSpecies3D {
       const paw = this.plush(p.paw);
       const pad = this.material(p.blush, 0.92);
       const shoulderY = TYPING_HAND_SHOULDER_Y[species] ?? 0.72;
-      // 奶龙按用户参考图：待机是「两只粗短手臂环抱胸前」，橙色、无对比色掌垫；
-      // 打字时才放开、伸到键帽上。其余 11 只保持原来的贴身小圆爪，行为不变。
-      const isDragon = species === 'milkdragon';
-      const dragonFur = isDragon ? this.material(p.secondary) : fur;
       for (const side of [-1, 1] as const) {
         this.frontHand(model, side, {
-          x: side * (isDragon ? 0.34 : 0.30),
+          x: side * 0.30,
           y: shoulderY,
-          bodyZ: isDragon ? 0.68 : 0.62,
-          radius: isDragon ? 0.125 : 0.098,
-          fur: dragonFur,
-          paw: isDragon ? dragonFur : paw,
-          pad: isDragon ? undefined : pad,
-          pawScale: isDragon ? [0.19, 0.15, 0.18] : undefined,
-          splay: isDragon ? 0.04 : 0.10,
-          restPose: isDragon ? {
-            // 肩点抬高到胸口，纵向压短 + 横向内收，掌在肚皮上方靠拢 = 双臂环抱
-            restPos: [side * 0.22, shoulderY + 0.34, 0.34],
-            restRotX: -0.80,
-            restRotZ: -side * 1.05,
-            restScale: 0.82,
-            restScaleY: 0.42,
-          } : undefined,
+          bodyZ: 0.62,
+          radius: 0.098,
+          fur,
+          paw,
+          pad,
+          splay: 0.10,
         });
       }
     }
@@ -1431,7 +1410,7 @@ export class IndependentSpecies3D {
       splay?: number;
       /** @deprecated 现在由键帽落点自动反算 */
       tilt?: number;
-      /** 待机姿态定制：奶龙用它做「双臂环抱胸前」，其余物种走默认贴身小圆爪 */
+      /** 待机姿态定制：可指定收起时的位置/旋转/缩放，不填则走默认贴身小圆爪 */
       restPose?: {
         restPos?: Vec3;
         restRotX?: number;
@@ -1448,7 +1427,7 @@ export class IndependentSpecies3D {
 
     // 核心：不再让每只动物各写一个「大概朝前」的 tilt/reach，而是按实测的
     // 键帽顶面高度反解。掌球下缘 = 键帽顶面，掌心落在键盘中部，
-    // 因此 12 只动物的手都精确按在键帽上，打字时不会悬空也不会穿进键盘。
+    // 因此 11 只动物的手都精确按在键帽上，打字时不会悬空也不会穿进键盘。
     const palmBottom = KEYCAP_TOP_WORLD_Y / SPECIES_ROOT_SCALE;
     const palmCenterY = palmBottom + ps[1] * 0.94;
     const dy = palmCenterY - rootPos[1];
@@ -1935,79 +1914,6 @@ export class IndependentSpecies3D {
       straw.rotation.x = drop * 0.5;
       const jerk = dropout > 8.6 && dropout < 9.1 ? Math.sin(((dropout - 8.6) / 0.5) * Math.PI) : 0;
       if (this.head) this.head.node.rotation.y += jerk * 0.28 * awake;
-    });
-  }
-
-  /**
-   * 奶龙（按用户参考图重做）：超大正圆亮黄头 + 橙色身体四肢 + 粉白大肚皮，
-   * 白眼圈墨绿瞳、只有一条细弧线微笑、短粗腿带灰褐脚趾、头顶无呆毛。
-   * 原图是柔和 3D 渐变，这里用「亮黄头 / 橙身体」两块纯色近似，
-   * 保持和猫咪一致的 MeshBasicMaterial 纯色扁平风，不加高光。
-   * 手臂由 buildSpecies() 统一补的 frontHand 承担：待机环抱胸前、打字伸到键盘。
-   */
-  private buildMilkDragon(): void {
-    const p = this.palette!;
-    const model = this.model!;
-    const headFur = this.plush(p.fur);
-    const bodyFur = this.plush(p.secondary);
-    const bellyMat = this.plush(new THREE.Color('#fff1ef'));
-    const ink = this.material(p.mouth);
-    const toeMat = this.material(new THREE.Color('#8a7466'));
-    const iris = new THREE.Color('#2f6b46');
-
-    // 躯干：矮圆桶 + 正面粉白大肚皮（参考图肚皮占躯干正面大半）
-    const body = this.group(model, [0, 0.60, 0]);
-    this.sphere(body, bodyFur, [0, 0, 0], [0.60, 0.54, 0.50]);
-    const duang = this.sphere(body, bellyMat, [0, -0.05, 0.40], [0.47, 0.45, 0.24]);
-    this.trackBody(body);
-
-    // 短粗柱状腿 + 三颗灰褐圆脚趾
-    for (const side of [-1, 1] as const) {
-      const leg = this.group(model, [side * 0.30, 0.30, 0.14]);
-      this.capsule(leg, bodyFur, [0, -0.14, 0], 0.20, 0.34);
-      this.sphere(leg, bodyFur, [0, -0.28, 0.06], [0.23, 0.12, 0.28]);
-      for (const dx of [-0.075, 0, 0.075]) {
-        this.sphere(leg, toeMat, [dx, -0.29, 0.30], [0.036, 0.026, 0.026]);
-      }
-      this.trackLimb(leg, side, false, Math.PI + side * 0.5);
-    }
-
-    // 头：正圆大球，比身体更宽，去掉原来的上窄下宽尖顶蛋形
-    const head = this.group(model, [0, 1.40, 0.02]);
-    this.sphere(head, headFur, [0, 0, 0], [0.76, 0.64, 0.60], [0, 0, 0], 30);
-    // 白眼圈 + 墨绿虹膜 + 大黑瞳：参考图的招牌眼（去掉原来的亮绿星芒）
-    for (const side of [-1, 1] as const) {
-      this.eye(head, [side * 0.245, -0.03, 0.60], 0.108, {
-        iris, pupil: BLACK, aspect: 1.0, style: 'round',
-        sclera: true, depth: 0.34, pupilScale: 0.54, glint: true,
-      });
-    }
-    // 只有一条细弧线微笑，没有鼻孔
-    this.mouthCurve(head, [0, -0.27, 0.59], 0.15, 0.012, ink, 0.013);
-    this.trackHead(head);
-
-    // 参考图头顶光滑无角、无呆毛；喷火苗作为只在 duang 节拍偶发的隐藏动作保留，
-    // 静态造型里完全看不见，不干扰和参考图的对照。
-    const flameMat = this.material(new THREE.Color('#ff9a3c'), 0.5);
-    const flame = this.group(head, [0.24, -0.32, 0.50], [Math.PI / 2 - 0.35, 0, 0]);
-    this.cone(flame, flameMat, [0, 0.05, 0], 0.045, 0.13, [1, 1, 1], [0, 0, 0], 10);
-    flame.visible = false;
-
-    const tail = this.group(model, [0, 0.52, -0.42]);
-    this.sphere(tail, bodyFur, [0, 0, 0], [0.155, 0.155, 0.155], [0, 0, 0], 18);
-    this.trackTail(tail);
-
-    // 只保留轻微呼吸，不再让手臂随节拍挥动（参考图是安静态）
-    this.motion((time, state) => {
-      const awake = 1 - state.sleep;
-      const wobble = Math.sin(time * 2.5) * 0.016 * awake;
-      duang.scale.set(0.47 * (1 + wobble), 0.45 * (1 - wobble * 0.7), 0.24);
-      model.position.x += Math.sin(time * 1.35) * 0.006 * awake;
-      if (this.body) this.body.node.rotation.z += Math.sin(time * 1.2) * 0.016 * awake;
-      const cycle = ((time % 8.6) + 8.6) % 8.6;
-      const duangBeat = cycle > 3.2 && cycle < 5.4 ? Math.sin(((cycle - 3.2) / 2.2) * Math.PI) : 0;
-      flame.visible = awake > 0.4 && duangBeat > 0.6;
-      if (flame.visible) flame.scale.setScalar(0.6 + duangBeat * 0.5);
     });
   }
 

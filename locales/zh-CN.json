@@ -5,7 +5,7 @@
     "code": "zh-CN"
   },
   "menu": {
-    "sys_initial_edition": "当前版本 · v1.0.5",
+    "sys_initial_edition": "当前版本 · v1.0.6",
     "sys_running": "运行中",
     "sys_group_basic": "基础",
     "sys_group_actions": "快捷操作",
@@ -147,7 +147,6 @@
     "frog": "🐸 青蛙",
     "chiikawa": "🐹 吉伊卡哇",
     "grasscow": "🐮 草地牛",
-    "milkdragon": "🐲 奶龙",
     "capybara": "🦫 水豚噜噜",
     "loopy": "🩷 露比",
     "bubu": "🧸 一二布布"

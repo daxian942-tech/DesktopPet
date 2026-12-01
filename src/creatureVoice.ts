@@ -68,8 +68,6 @@ const VOICES: Record<AnimalSpecies, VoiceSpec> = {
   chiikawa: { f0: 880, f1: 1150, bend: 0.52, dur: 0.13, wave: 'sine', filter: 'lowpass', cutoff: 2100, q: 0.9, gain: 0.07, attack: 0.24, vibrato: 10, vibratoDepth: 0.02, repeat: 2, gap: 0.10, breath: 0.04 },
   // 牛：正弦替代锯齿，低频稳定「哞」
   grasscow: { f0: 150, f1: 100, bend: 0.60, dur: 0.92, wave: 'sine', filter: 'lowpass', cutoff: 460, q: 0.7, gain: 0.13, attack: 0.26, vibrato: 5, vibratoDepth: 0.03, repeat: 1, gap: 0, breath: 0.18 },
-  // 奶龙：奶萌「嗷呜」，正弦上行
-  milkdragon: { f0: 400, f1: 580, bend: 0.50, dur: 0.56, wave: 'sine', filter: 'lowpass', cutoff: 1300, q: 0.8, gain: 0.11, attack: 0.24, vibrato: 6, vibratoDepth: 0.025, repeat: 1, gap: 0, breath: 0.08 },
   // 水豚：低沉慢哼
   capybara: { f0: 200, f1: 168, bend: 0.55, dur: 0.42, wave: 'sine', filter: 'lowpass', cutoff: 500, q: 0.7, gain: 0.10, attack: 0.22, vibrato: 4, vibratoDepth: 0.02, repeat: 1, gap: 0, breath: 0.12 },
   // 露比：软萌「呜」，正弦

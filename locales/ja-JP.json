@@ -5,7 +5,7 @@
     "code": "ja-JP"
   },
   "menu": {
-    "sys_initial_edition": "バージョン · v1.0.5",
+    "sys_initial_edition": "バージョン · v1.0.6",
     "sys_running": "稼働中",
     "sys_group_basic": "基本",
     "sys_group_actions": "クイック操作",
@@ -147,7 +147,6 @@
     "frog": "🐸 カエル",
     "chiikawa": "🐹 ちいかわ",
     "grasscow": "🐮 草地牛",
-    "milkdragon": "🐲 ミルクドラゴン",
     "capybara": "🦫 カピバラのルル",
     "loopy": "🩷 ルーピー",
     "bubu": "🧸 イーアルブブ"

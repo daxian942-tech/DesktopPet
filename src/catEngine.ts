@@ -330,7 +330,7 @@ export class KuroCatEngine {
   private privacyTypingAt = -10000;
   private lastMouseNX = 0.5;
   private lastDt = 1 / 60;
-  /** 猫 / 大肥鱼 / 12 只动物共用的跳跃状态机，3D 引擎也有一个同样的实例 */
+  /** 猫 / 大肥鱼 / 11 只动物共用的跳跃状态机，3D 引擎也有一个同样的实例 */
   private readonly jump = new JumpMotion();
 
   public setPrivacyMode(active: boolean): void {
@@ -972,7 +972,7 @@ export class KuroCatEngine {
     this.peekTransform = this.computePeekTransform2D();
   }
 
-  /** 按住往下拖蓄力：进入下蹲姿态（猫 / 大肥鱼 / 12 只动物通用） */
+  /** 按住往下拖蓄力：进入下蹲姿态（猫 / 大肥鱼 / 11 只动物通用） */
   public beginJumpCharge(): void {
     this.jump.beginCharge();
   }

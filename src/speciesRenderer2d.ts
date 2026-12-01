@@ -579,44 +579,6 @@ function drawGrassCow(P: Palette): void {
   ctx.restore();
 }
 
-function drawMilkDragon(P: Palette): void {
-  const { ctx, cx, cy, s, fur, outline } = P;
-  const pale = s.bellyBibColor || '#fff0b8';
-  const wobble = Math.sin(P.t * 2.5) * 0.04;
-  const duang = beat(P.t, 8.6, 3.2, 5.4);
-  // No horns, no brows: just a round head, raised paws and a huge belly.
-  blob(ctx, cx, cy + 200, 158, 156, fur, outline, 6);
-  ctx.save();
-  ctx.translate(cx, cy + 224);
-  ctx.scale(1 + wobble + duang * 0.08, 1 - wobble * 0.7 - duang * 0.06);
-  blob(ctx, 0, 0, 100, 116, pale);
-  ctx.restore();
-  [-1, 1].forEach((rawSide) => {
-    const side = rawSide as -1 | 1;
-    const wave = duang * 10 + Math.sin(P.t * 2.6 + side) * 5;
-    const elbow = followBeat2d(P.t, 8.6, 3.2, 5.4, 0.12);
-    const wrist = followBeat2d(P.t, 8.6, 3.2, 5.4, 0.24);
-    softLimb2d(ctx, cx + side * 116, cy + 158 - wave, {
-      length: 96, width: 46,
-      shoulder: -side * (0.42 + duang * 0.16),
-      elbow: -side * (0.10 + elbow * 0.26 + wrist * 0.10),
-      pawRx: 30, pawRy: 22, fur, pawColor: fur, outline,
-      clawColor: '#6b3a1f', clawCount: 3, side,
-      tap: side < 0 ? P.tapLeft : P.tapRight,
-    });
-    softLimb2d(ctx, cx + side * 70, cy + 272, {
-      length: 56, width: 52, shoulder: 0, elbow: 0,
-      pawRx: 46, pawRy: 24, fur, pawColor: fur, outline,
-      clawColor: '#6b3a1f', clawCount: 3, side,
-    });
-  });
-  blob(ctx, cx, cy - 42, 154, 132, fur, outline, 6);
-  [-1, 1].forEach((side) => {
-    P.eye(cx + side * 60, cy - 54, 23, 27, '#151515');
-  });
-  mouthArc(P, cx, cy + 42, 30, 3, 12);
-}
-
 function drawCapybara(P: Palette): void {
   const { ctx, cx, cy, s, fur, outline } = P;
   const dark = shade(fur, -22);
@@ -811,7 +773,6 @@ const RENDERERS: Record<AnimalSpecies, (p: Palette) => void> = {
   frog: chibi('frog'),
   chiikawa: chibi('chiikawa'),
   grasscow: chibi('grasscow'),
-  milkdragon: chibi('milkdragon'),
   capybara: chibi('capybara'),
   loopy: chibi('loopy'),
   bubu: chibi('bubu'),
@@ -861,7 +822,7 @@ export function renderSpecies2d(ctx: CanvasRenderingContext2D, o: SpeciesRenderO
   // 物种专属吃相：低头幅度 / 咀嚼节拍因动物而异
   const chewHz: Partial<Record<string, number>> = {
     grasscow: 2.6, dog: 5.2, fox: 4.6, panda: 3.0, bunny: 7.5,
-    penguin: 5.5, frog: 3.4, milkdragon: 3.2, chiikawa: 5.0,
+    penguin: 5.5, frog: 3.4, chiikawa: 5.0,
     capybara: 2.8, loopy: 4.0, bubu: 2.2,
   };
   const chew = (Math.sin(time * (chewHz[species] ?? 3.5) * Math.PI * 2) * 0.5 + 0.5) * moodAmt;
@@ -882,7 +843,7 @@ export function renderSpecies2d(ctx: CanvasRenderingContext2D, o: SpeciesRenderO
   if (isEating || isDrinking) {
     const dip: Partial<Record<string, number>> = {
       grasscow: 0.075, dog: 0.055, fox: 0.05, panda: 0.045, capybara: 0.04,
-      bunny: 0.035, penguin: 0.03, frog: 0.01, milkdragon: 0.03,
+      bunny: 0.035, penguin: 0.03, frog: 0.01,
       chiikawa: 0.025, loopy: 0.025, bubu: 0.04,
     };
     ctx.rotate((isDrinking ? (dip[species] ?? 0.04) * 1.3 : (dip[species] ?? 0.04) + chew * 0.02) * moodAmt);

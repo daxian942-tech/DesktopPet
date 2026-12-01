@@ -11,6 +11,14 @@ const REPO_API_LATEST: &str = "https://gitee.com/api/v5/repos/wang-yimou/Desktop
 const REPO_RELEASES_BASE: &str = "https://gitee.com/wang-yimou/DesktopPet/releases";
 const REPO_RELEASES_PAGE: &str = "https://gitee.com/wang-yimou/DesktopPet/releases/latest";
 
+// Background update checker (ported from upstream KuroCat v5.1.6+):
+// quiet initial delay so startup stays instant, then ~30min checks with jitter,
+// sleeping in short slices so a laptop wake triggers a fresh check within a minute.
+const BG_UPDATE_INITIAL_DELAY_SECS: u64 = 8;
+const BG_UPDATE_BASE_INTERVAL_SECS: u64 = 30 * 60;
+const BG_UPDATE_JITTER_SECS: u64 = 3 * 60;
+const BG_UPDATE_SLEEP_STEP_SECS: u64 = 60;
+
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 static LATEST_UPDATE_CACHE: OnceLock<Mutex<Option<UpdateInfo>>> = OnceLock::new();
@@ -1176,15 +1184,63 @@ pub fn perform_update_install(app: &AppHandle, info: UpdateInfo) -> Result<(), S
     }
 }
 
+/// Jittered interval (27-33 min) so many clients don't hit Gitee at the same instant.
+fn next_background_check_interval_secs(rng: &mut u64) -> u64 {
+    *rng = rng
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    let min_secs = BG_UPDATE_BASE_INTERVAL_SECS.saturating_sub(BG_UPDATE_JITTER_SECS);
+    let span = BG_UPDATE_JITTER_SECS.saturating_mul(2).saturating_add(1);
+    min_secs + ((*rng >> 16) % span)
+}
+
+/// Notify about a given version only once per process lifetime (the frontend
+/// also tracks a dismissed version, so this is a second layer of dedup).
+fn should_notify_background_update(last_notified_ver: &mut Option<String>, latest_ver: &str) -> bool {
+    if last_notified_ver.as_deref() == Some(latest_ver) {
+        return false;
+    }
+    *last_notified_ver = Some(latest_ver.to_string());
+    true
+}
+
+/// Sleep in short slices while comparing wall-clock time, so resuming a laptop
+/// after overnight sleep triggers a fresh check within <= 60s instead of waiting
+/// out the rest of a pre-sleep ~30min interval.
+fn sleep_interval_with_wake_detect(target_secs: u64) {
+    let start_wall = std::time::SystemTime::now();
+    let mut slept_secs: u64 = 0;
+    while slept_secs < target_secs {
+        let step = (target_secs - slept_secs).min(BG_UPDATE_SLEEP_STEP_SECS).max(1);
+        std::thread::sleep(std::time::Duration::from_secs(step));
+        slept_secs = slept_secs.saturating_add(step);
+        if let Ok(wall_elapsed) = std::time::SystemTime::now().duration_since(start_wall) {
+            if wall_elapsed.as_secs() >= target_secs {
+                break;
+            }
+        }
+    }
+}
+
 pub fn start_background_update_checker(app: AppHandle) {
     std::thread::spawn(move || {
         // Gentle initial delay after launch so startup stays instant & quiet
-        std::thread::sleep(std::time::Duration::from_secs(8));
+        std::thread::sleep(std::time::Duration::from_secs(BG_UPDATE_INITIAL_DELAY_SECS));
+        let mut rng = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9E37_79B9_7F4A_7C15)
+            ^ ((std::process::id() as u64).wrapping_mul(0x517C_C1B7_2722_0A95));
+        let mut last_notified_ver: Option<String> = None;
+
         loop {
             if let Ok(info) = check_latest_update() {
                 // Degraded results come from Atom / local fallback: never nag
                 // the user with an automatic "new version" banner in that case.
-                if info.has_update && !info.check_degraded {
+                if info.has_update
+                    && !info.check_degraded
+                    && should_notify_background_update(&mut last_notified_ver, &info.latest_version)
+                {
                     emit_progress(
                         &app,
                         "available",
@@ -1193,8 +1249,10 @@ pub fn start_background_update_checker(app: AppHandle) {
                     );
                 }
             }
-            // Re-check every 6 hours while running
-            std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
+            // Re-check every ~30 minutes (27-33min with jitter), and promptly
+            // after sleep wake instead of waiting out a pre-sleep remainder.
+            let wait_secs = next_background_check_interval_secs(&mut rng);
+            sleep_interval_with_wake_detect(wait_secs);
         }
     });
 }
@@ -1299,6 +1357,25 @@ mod tests {
         assert_eq!(host2, "127.0.0.1");
         assert_eq!(port2, 8080);
         assert_eq!(path2, "/dl?v=1");
+    }
+
+    #[test]
+    fn background_interval_stays_within_jitter_bounds() {
+        let mut rng = 0x1234_5678_9ABC_DEF0u64;
+        let min = BG_UPDATE_BASE_INTERVAL_SECS - BG_UPDATE_JITTER_SECS;
+        let max = BG_UPDATE_BASE_INTERVAL_SECS + BG_UPDATE_JITTER_SECS;
+        for _ in 0..1000 {
+            let secs = next_background_check_interval_secs(&mut rng);
+            assert!((min..=max).contains(&secs), "interval {secs}s out of range");
+        }
+    }
+
+    #[test]
+    fn background_notify_dedups_same_version() {
+        let mut last: Option<String> = None;
+        assert!(should_notify_background_update(&mut last, "1.0.6"));
+        assert!(!should_notify_background_update(&mut last, "1.0.6"));
+        assert!(should_notify_background_update(&mut last, "1.0.7"));
     }
 
     #[test]

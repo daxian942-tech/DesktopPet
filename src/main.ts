@@ -11,6 +11,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { catAudio } from './audio';
+import { createHandoverController, type HandoverController } from './handoverFilm';
 import { fileEaterFx } from './fileEaterFx';
 import { AgentCompanionController, type AgentCompanionEvent } from './agentCompanion';
 import { SystemMonitor, type SystemMetrics, type SystemMonitorStyle } from './systemMonitor';
@@ -155,7 +156,7 @@ function saveDismissedVersion(version: string): void {
   }
 }
 
-let appVersion = '1.0.5';
+let appVersion = '1.0.6';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
@@ -221,6 +222,31 @@ let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement;
 let canvas3d = document.getElementById('pet-canvas-3d') as HTMLCanvasElement;
+const handoverCanvas = document.getElementById('handover-canvas') as HTMLCanvasElement;
+/** 换肤交接动画控制器（懒加载：首次换肤时创建，0 成本待机）。 */
+let handoverController: HandoverController | null = null;
+
+function getHandoverController(): HandoverController {
+  if (!handoverController) {
+    handoverController = createHandoverController(
+      handoverCanvas,
+      {
+        // 隐私模式必须立即中断动画（避免桌宠在密码界面做换肤过场）。
+        isInterrupted: () => privacyActive,
+        finish: () => {
+          // 换肤本身由 syncEngine3DState/applySettingsPatch 完成，这里只收尾动画层：
+          // 隐藏覆盖、恢复底层 3D canvas（动画期间隐藏以避免新动物透出重叠）。
+          handoverCanvas.classList.add('hidden');
+          if (active3d) canvas3d.classList.remove('hidden');
+          else canvas.classList.remove('hidden');
+        },
+        playVoice: (species) => catAudio.playCreatureVoice(species as never, 'play'),
+      },
+      () => catList.find((c) => c.id === settings.catBreed) ?? null,
+    );
+  }
+  return handoverController;
+}
 let canvas3dMouseDownListener: ((e: MouseEvent) => void) | null = null;
 let canvas3dContextMenuListener: ((e: MouseEvent) => void) | null = null;
 let canvas3dDblClickListener: (() => void) | null = null;
@@ -1519,6 +1545,13 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   if (patch.renderMode === '3d' && hardwareWebglAvailable) {
     webgl3dUnavailable = false;
   }
+  // 换肤交接动画：记录旧皮肤，在设置真正落盘后播放过场。
+  const prevBreed = patch.catBreed && patch.catBreed !== settings.catBreed
+    ? (catList.find((c) => c.id === settings.catBreed) ?? null)
+    : null;
+  const nextBreed = patch.catBreed
+    ? (catList.find((c) => c.id === patch.catBreed) ?? null)
+    : null;
   const seq = ++settingsPatchSeq;
   settings = { ...settings, ...patch };
   syncMenuUI();
@@ -1526,6 +1559,16 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
   if (seq !== settingsPatchSeq) return;
   settings = updated;
   syncMenuUI();
+  // 3D 模式且确实换了动物时播放交接过场；2D / 特殊形象（奶娃/大肥鱼）跳过。
+  // 交接动画用 2D 渲染器，2D/3D 模式通用；奶娃/大肥鱼等专属形象跳过。
+  const isSpecialSkin = (id: string) => id === 'dafeiyu' || id === 'naiwa';
+  if (prevBreed && nextBreed && !isSpecialSkin(prevBreed.id) && !isSpecialSkin(nextBreed.id)) {
+    // 动画期间隐藏底层 canvas，避免换肤后的新动物从过场层透明处透出。
+    if (active3d) canvas3d.classList.add('hidden');
+    else canvas.classList.add('hidden');
+    handoverCanvas.classList.remove('hidden');
+    getHandoverController().transitionTo(nextBreed, prevBreed);
+  }
 }
 
 async function copyMcpConfig(): Promise<void> {

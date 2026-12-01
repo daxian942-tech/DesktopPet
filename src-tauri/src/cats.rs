@@ -866,38 +866,6 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             ..Default::default()
         },
         CatSkinConfig {
-            id: "milkdragon".to_string(),
-            species: Some("milkdragon".to_string()),
-            name: "奶龙".to_string(),
-            emoji: Some("🐲".to_string()),
-            builtin: true,
-            fur_color: "#ffc233".to_string(),
-            fur_secondary_color: Some("#f5a623".to_string()),
-            outline_color: Some("#b8821a".to_string()),
-            eye_color_top: "#151515".to_string(),
-            eye_color_bottom: Some("#151515".to_string()),
-            pupil_color: Some("#151515".to_string()),
-            pupil_shape: Some("round".to_string()),
-            nose_shape: Some("small".to_string()),
-            nose_color: Some("#e06a3a".to_string()),
-            mouth_shape: Some("smile".to_string()),
-            face_shape: Some("round".to_string()),
-            head_width: Some(1.14),
-            body_chubbiness: Some(1.24),
-            ear_shape: Some("horn".to_string()),
-            ear_scale: Some(0.72),
-            ear_outer_color: Some("#f5a623".to_string()),
-            belly_bib_color: Some("#fff0c2".to_string()),
-            eye_scale: Some(1.1),
-            whisker_length: Some(0.0),
-            paw_color: Some("#ffc233".to_string()),
-            tail_fluffy: Some(true),
-            tail_tip_color: Some("#f5a623".to_string()),
-            accent_color: Some("#ffe08a".to_string()),
-            accent_side_color: Some("#e8b03a".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
             id: "capybara".to_string(),
             species: Some("capybara".to_string()),
             name: "水豚噜噜".to_string(),
@@ -1296,11 +1264,11 @@ pub fn sanitize_and_validate_cat(cat: &mut CatSkinConfig) -> Result<(), String> 
         let clean = sp.trim().to_ascii_lowercase();
         cat.species = match clean.as_str() {
             "cat" | "dog" | "fox" | "panda" | "bunny" | "penguin" | "frog" | "chiikawa"
-            | "grasscow" | "milkdragon" | "capybara" | "loopy" | "bubu" => Some(clean),
+            | "grasscow" | "capybara" | "loopy" | "bubu" => Some(clean),
             "" => None,
             _ => {
                 return Err(format!(
-                    "Invalid species '{}'. Expected one of: cat, dog, fox, panda, bunny, penguin, frog, chiikawa, grasscow, milkdragon, capybara, loopy, bubu.",
+                    "Invalid species '{}'. Expected one of: cat, dog, fox, panda, bunny, penguin, frog, chiikawa, grasscow, capybara, loopy, bubu.",
                     sp
                 ));
             }

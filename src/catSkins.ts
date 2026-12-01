@@ -9,7 +9,6 @@ export type AnimalSpecies =
   | 'frog'
   | 'chiikawa'
   | 'grasscow'
-  | 'milkdragon'
   | 'capybara'
   | 'loopy'
   | 'bubu';
@@ -399,7 +398,6 @@ const SPECIES_SET = new Set<string>([
   'frog',
   'chiikawa',
   'grasscow',
-  'milkdragon',
   'capybara',
   'loopy',
   'bubu',
@@ -420,7 +418,6 @@ export function defaultMuzzleLength(raw?: AnimalSpecies | string | null): number
     case 'frog': return 0.0;
     case 'grasscow': return 0.42; // broad bovine muzzle
     case 'capybara': return 0.34; // blocky capybara snout
-    case 'milkdragon': return 0.22; // small round dragon snout
     case 'chiikawa': return 0.0; // flat chubby face
     case 'loopy': return 0.0; // flat pink face
     case 'bubu': return 0.12;
@@ -700,36 +697,6 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     ],
     accentColor: '#9ad35a',
     accentSideColor: '#5a9b32',
-  },
-  {
-    id: 'milkdragon',
-    species: 'milkdragon',
-    name: '奶龙',
-    emoji: '🐲',
-    builtin: true,
-    furColor: '#ffc233',
-    furSecondaryColor: '#f5a623',
-    eyeColorTop: '#151515',
-    eyeColorBottom: '#151515',
-    pupilShape: 'round',
-    pupilColor: '#151515',
-    noseShape: 'small',
-    noseColor: '#e06a3a',
-    mouthShape: 'smile',
-    faceShape: 'round',
-    headWidth: 1.14,
-    bodyChubbiness: 1.24,
-    earShape: 'horn',
-    earScale: 0.72,
-    earOuterColor: '#f5a623',
-    bellyBibColor: '#fff0c2',
-    eyeScale: 1.1,
-    whiskerLength: 0,
-    pawColor: '#ffd34d',
-    tailFluffy: true,
-    tailTipColor: '#ffbf2e',
-    accentColor: '#ffe08a',
-    accentSideColor: '#e8b03a',
   },
   {
     id: 'capybara',

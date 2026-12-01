@@ -3,10 +3,8 @@
  *
  * 视觉语言和 3D 完全对齐：MeshBasicMaterial 那种**纯色块、无黑描边、无渐变高光**，
  * Q 版团子比例（大圆头 + 小圆身 + 短粗半埋腿），大亮眼（白圈 + 虹膜 + 瞳孔 + 高光）。
- * 奶龙按用户提供的官方参考图单独定制：宽圆亮黄头 / 橙身 / 白圈墨绿眼 /
- * 粉白大肚皮 / 短粗双臂环抱胸前 / 灰褐脚趾。
  *
- * 打字手伸缩和 3D 共用同一语义：reach=0 手收在身前（奶龙是抱胸），
+ * 打字手伸缩和 3D 共用同一语义：reach=0 手收在身前，
  * reach=1 手伸到键盘位置按下；停手后由上层状态机柔和收回。
  */
 import type { AnimalSpecies, ResolvedSkin } from './catSkins';
@@ -54,15 +52,15 @@ interface ChibiCfg {
   armX?: number;
   armY?: number;
   armR?: number;
-  /** 待机时双臂环抱胸前（奶龙招牌姿势） */
+  /** 待机时双臂环抱胸前 */
   hug?: boolean;
   pawColor?: string;
   claw?: string;
-  /** 脚掌前缘的小趾点（奶龙参考图的灰褐脚趾） */
+  /** 脚掌前缘的小趾点 */
   footClaw?: string;
   mouthY?: number;
   mouthW?: number;
-  /** 微笑弧度倍数，默认 0.34；奶龙参考图是更明显的上扬弧 */
+  /** 微笑弧度倍数，默认 0.34；调大可获得更明显的上扬弧 */
   smileCurve?: number;
   blush?: string;
   ears?: (p: ChibiP) => void;
@@ -239,7 +237,7 @@ function drawLegs(p: ChibiP, cfg: ChibiCfg): void {
   });
 }
 
-/** 打字手：待机收在身前（奶龙抱胸），打字时伸到键盘位；带按键行程。 */
+/** 打字手：待机收在身前，打字时伸到键盘位；带按键行程。 */
 function drawArms(p: ChibiP, cfg: ChibiCfg): void {
   const { ctx } = p;
   const reach = Math.max(0, Math.min(1, p.reach));
@@ -438,22 +436,6 @@ function configFor(p: ChibiP, species: AnimalSpecies): ChibiCfg {
           [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 17, -42, 7, 6, '#b86c7c'));
           fillEllipse(q.ctx, 0, -186, 34, 24, '#2c2c30');
         },
-      };
-    case 'milkdragon':
-      return {
-        // 按用户参考图：亮黄宽圆头 + 橙色身体 + 白圈墨绿眼 + 粉白大肚皮 + 抱胸臂
-        headColor: s.furColor || '#ffc233',
-        bodyColor: s.furSecondaryColor || '#f5a623',
-        headRx: 168, headRy: 138, headY: -100,
-        bodyRx: 112, bodyRy: 104, bodyY: 142,
-        bellyColor: '#fff1ef', bellyRx: 80, bellyRy: 88, bellyY: 158,
-        eyeX: 60, eyeY: -104, eyeRx: 25, eyeRy: 28,
-        iris: '#2f6b46', sclera: true, pupil: 0.54,
-        armX: 106, armY: 78, armR: 34, hug: true,
-        pawColor: s.furSecondaryColor || '#f5a623', claw: '#8a7466',
-        legX: 62, legY: 258, legR: 48, footClaw: '#8a7466',
-        mouthY: -22, mouthW: 30, smileCurve: 0.62,
-        // 参考图胸前的小灰褐爪尖由 drawArms 的 claw 画在掌上，不再在脸上叠一排点
       };
     case 'capybara':
       return {
