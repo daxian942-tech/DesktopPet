@@ -145,7 +145,7 @@ let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 let resolvedBackendLocale: string | null = null;
 let sliderDragging = false;
 let opacitySliderDragging = false;
-let currentAppVersion = '1.0.6';
+let currentAppVersion = '1.0.7';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 // When the release API is unavailable, the footer button becomes a direct

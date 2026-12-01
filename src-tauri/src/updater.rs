@@ -1373,8 +1373,8 @@ mod tests {
     #[test]
     fn background_notify_dedups_same_version() {
         let mut last: Option<String> = None;
-        assert!(should_notify_background_update(&mut last, "1.0.6"));
-        assert!(!should_notify_background_update(&mut last, "1.0.6"));
+        assert!(should_notify_background_update(&mut last, "1.0.7"));
+        assert!(!should_notify_background_update(&mut last, "1.0.7"));
         assert!(should_notify_background_update(&mut last, "1.0.7"));
     }
 
