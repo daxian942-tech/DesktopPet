@@ -335,7 +335,15 @@ function configFor(p: ChibiP, species: AnimalSpecies): ChibiCfg {
         bodyColor: p.secondary, headColor: fur,
         headRx: 142, headRy: 130, headY: -94, bodyRx: 112, bodyRy: 106, bodyY: 134,
         bellyColor: pale, eyeX: 50, eyeY: -100, eyeRx: 26, eyeRy: 30, pupil: 0.46,
-        ears: (q) => [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 118, -104, 38, 82, q.s.earOuterColor || q.secondary, side * 0.22)),
+        // 官方柴犬三角立耳（深棕外壳 + 奶油内耳），不用长椭圆。
+        ears: (q) => [-1, 1].forEach((side) => {
+          fillPoly(q.ctx, [
+            [side * 76, -172], [side * 134, -186], [side * 116, -260],
+          ], q.s.earOuterColor || q.secondary);
+          fillPoly(q.ctx, [
+            [side * 92, -184], [side * 126, -192], [side * 114, -242],
+          ], pale);
+        }),
         tail: (q) => curve(q.ctx, q.secondary, 30, () => {
           q.ctx.moveTo(100, 176); q.ctx.quadraticCurveTo(196, 136, 168, 62);
         }),
@@ -411,43 +419,67 @@ function configFor(p: ChibiP, species: AnimalSpecies): ChibiCfg {
       };
     case 'chiikawa':
       return {
+        // 官方白色二头身小仓鼠：纯黑豆豆眼 + 圆耳 + 球形尾巴，不拿镰刀、不戴蝴蝶结。
         headRx: 140, headRy: 128, headY: -96, bodyRx: 98, bodyRy: 100, bodyY: 136,
-        eyeX: 44, eyeY: -100, eyeRx: 16, eyeRy: 18, iris: '#2c2a30', pupil: 0.62,
-        ears: (q) => [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 100, -178, 24, 25, fur)),
+        eyeX: 44, eyeY: -100, eyeRx: 15, eyeRy: 16, iris: '#26262c', pupil: 0.9,
+        ears: (q) => [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 100, -178, 22, 23, fur)),
+        tail: (q) => fillEllipse(q.ctx, 96, 200, 26, 26, fur),
         blush: '#f6b8c4',
         face: (q) => {
-          fillEllipse(q.ctx, 0, -46, 9, 6, '#c48f9a');
-          q.ctx.fillStyle = '#c48f9a';
-          q.ctx.font = 'bold 14px sans-serif';
-          q.ctx.fillText('ω', -8, -30);
+          fillEllipse(q.ctx, 0, -44, 8, 6, '#c48f9a');
+          curve(q.ctx, '#5a5a62', 4, () => {
+            q.ctx.moveTo(-16, -28); q.ctx.quadraticCurveTo(-8, -20, 0, -28);
+            q.ctx.quadraticCurveTo(8, -20, 16, -28);
+          });
         },
       };
     case 'grasscow':
       return {
+        // 官方草地牛：黑白奶牛 + 眉心竖纹 + 倒八字苦命眉，无角、无粉口鼻。
         bodyColor: '#ffffff', headColor: '#ffffff',
         headRx: 140, headRy: 120, headY: -94, bodyRx: 116, bodyRy: 104, bodyY: 138,
-        eyeX: 50, eyeY: -104, eyeRx: 24, eyeRy: 27, pupil: 0.46,
+        eyeX: 50, eyeY: -104, eyeRx: 22, eyeRy: 25, pupil: 0.9, iris: '#26262c',
         ears: (q) => [-1, 1].forEach((side) => {
-          fillEllipse(q.ctx, side * 130, -136, 34, 22, '#2c2c30', side * 0.3);
-          fillEllipse(q.ctx, side * 84, -196, 16, 24, '#e8d6a8');
+          fillEllipse(q.ctx, side * 132, -128, 30, 20, '#2c2c30', side * 0.3);
         }),
+        markings: (q) => {
+          // 眉心一道竖纹 + 两侧额斑
+          fillEllipse(q.ctx, 0, -186, 9, 34, '#2c2c30');
+          fillEllipse(q.ctx, -84, -168, 30, 22, '#2c2c30', -0.3);
+          fillEllipse(q.ctx, 88, -172, 26, 20, '#2c2c30', 0.3);
+          // 倒八字眉：外低内高
+          [-1, 1].forEach((side) => roundLine(q.ctx, '#2c2c30', 9, [
+            [side * 30, -146], [side * 58, -136], [side * 78, -142],
+          ]));
+        },
         face: (q) => {
-          fillEllipse(q.ctx, 0, -38, 46, 34, '#f2a9b8');
-          [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 17, -42, 7, 6, '#b86c7c'));
-          fillEllipse(q.ctx, 0, -186, 34, 24, '#2c2c30');
+          fillEllipse(q.ctx, 0, -44, 30, 20, '#3a3a40');
+          [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 11, -48, 5, 4, '#1c1c1e'));
+          curve(q.ctx, '#3a3a40', 5, () => {
+            q.ctx.moveTo(-30, -18); q.ctx.quadraticCurveTo(0, -10, 30, -18);
+          });
         },
       };
     case 'capybara':
       return {
+        // 官方水豚噜噜：头顶橘子 + 蓝色短裤 + 露齿笑。
         bodyColor: p.secondary, headColor: fur,
         headRx: 138, headRy: 118, headY: -92, bodyRx: 116, bodyRy: 104, bodyY: 140,
-        bellyColor: pale, eyeX: 50, eyeY: -100, eyeRx: 23, eyeRy: 25, pupil: 0.48,
+        bellyColor: '#4a90d9', bellyRx: 96, bellyRy: 46, bellyY: 176,
+        eyeX: 50, eyeY: -100, eyeRx: 23, eyeRy: 25, pupil: 0.48,
         ears: (q) => [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 112, -168, 26, 26, fur)),
         crown: (q) => {
           fillEllipse(q.ctx, 0, -238, 30, 28, '#f28c28');
           fillEllipse(q.ctx, 4, -258, 9, 16, '#6fa84a');
         },
-        face: (q) => fillEllipse(q.ctx, 0, -34, 34, 26, '#f2a94a'),
+        face: (q) => {
+          fillEllipse(q.ctx, 0, -38, 36, 26, '#f2a94a');
+          curve(q.ctx, '#6f4a26', 6, () => {
+            q.ctx.moveTo(-34, -18); q.ctx.quadraticCurveTo(0, 4, 34, -18);
+          });
+          fillEllipse(q.ctx, -12, -12, 10, 12, '#fffdf5');
+          fillEllipse(q.ctx, 12, -12, 10, 12, '#fffdf5');
+        },
       };
     case 'loopy':
       return {
@@ -456,11 +488,12 @@ function configFor(p: ChibiP, species: AnimalSpecies): ChibiCfg {
         bellyColor: '#ffd3e0', bellyRx: 68, bellyRy: 80,
         eyeX: 48, eyeY: -104, eyeRx: 25, eyeRy: 29, pupil: 0.46,
         ears: (q) => [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 116, -172, 30, 32, q.secondary)),
-        crown: (q) => fillPoly(q.ctx, [[-38, -212], [0, -188], [-38, -164]], '#7fc4e8'),
         face: (q) => {
-          fillEllipse(q.ctx, 0, -26, 18, 12, '#ffffff');
-          q.ctx.fillStyle = '#c9527a';
-          q.ctx.fillRect(-6, -34, 12, 12);
+          // 官方露比：小粉鼻 + 两颗招牌兔牙，不加蓝色皇冠/蝴蝶结。
+          fillEllipse(q.ctx, 0, -40, 11, 8, '#e8718f');
+          fillEllipse(q.ctx, 0, -18, 26, 18, '#c0506a');
+          fillEllipse(q.ctx, -9, -24, 9, 12, '#fffdf5');
+          fillEllipse(q.ctx, 9, -24, 9, 12, '#fffdf5');
         },
         blush: '#f49ab6',
       };
@@ -470,16 +503,17 @@ function configFor(p: ChibiP, species: AnimalSpecies): ChibiCfg {
         headRx: 138, headRy: 124, headY: -96, bodyRx: 106, bodyRy: 106, bodyY: 138,
         bellyColor: '#e9cba8', bellyRx: 66, bellyRy: 76,
         eyeX: 48, eyeY: -102, eyeRx: 25, eyeRy: 26, pupil: 0.46,
-        ears: (q) => [-1, 1].forEach((side) => fillEllipse(q.ctx, side * 104, -182, 32, 34, q.secondary)),
-        crown: (q) => {
-          // 歪缝线
-          curve(q.ctx, '#7a5844', 3.5, () => {
-            q.ctx.moveTo(22, -214); q.ctx.lineTo(30, -178); q.ctx.lineTo(20, -150);
-          });
-        },
+        ears: (q) => [-1, 1].forEach((side) => {
+          fillEllipse(q.ctx, side * 104, -182, 32, 34, q.secondary);
+          fillEllipse(q.ctx, side * 104, -182, 16, 17, '#5b3a24');
+        }),
         face: (q) => {
-          fillPoly(q.ctx, [[-42, -8], [0, 16], [42, -8], [0, 4]], '#f0b429');
+          // 官方简约小熊：深色小鼻 + w 形嘴，没有黄领结/纽扣眼/缝线。
           fillEllipse(q.ctx, 0, -36, 12, 9, '#4a3528');
+          curve(q.ctx, '#4a3528', 5, () => {
+            q.ctx.moveTo(-22, -18); q.ctx.quadraticCurveTo(-11, -8, 0, -18);
+            q.ctx.quadraticCurveTo(11, -8, 22, -18);
+          });
         },
       };
   }

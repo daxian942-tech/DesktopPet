@@ -1493,8 +1493,10 @@ export class IndependentSpecies3D {
     this.smile(head, [0, -0.26, 0.54], 0.10, this.material(p.mouth));
     for (const side of [-1, 1] as const) {
       this.eye(head, [side * 0.21, 0.08, 0.44], 0.108, { sclera: true });
-      const ear = this.group(head, [side * 0.35, 0.24, -0.04], [0.05, 0, side * 0.18]);
-      this.capsule(ear, this.material(p.ear), [0, 0.44, 0], 0.125, 0.42, [1, 1, 0.72], [0, 0, side * 0.10]);
+      // 官方柴犬是三角立耳，不用竖直胶囊（那是驴/兔耳）。
+      const ear = this.group(head, [side * 0.34, 0.25, -0.04], [0.05, 0, side * 0.16]);
+      this.cone(ear, this.material(p.ear), [0, 0.27, 0], 0.16, 0.49, [1, 1, 0.62], [0, 0, -side * 0.06], 3);
+      this.cone(ear, cream, [0, 0.24, 0.055], 0.085, 0.34, [1, 1, 0.30], [0, 0, -side * 0.06], 3);
       this.trackEar(ear, side);
     }
     this.trackHead(head);
@@ -1749,49 +1751,34 @@ export class IndependentSpecies3D {
       this.trackLimb(foot, side, false, Math.PI + side * 0.5);
     }
 
-    const blue = this.material(new THREE.Color('#8fb3cc'), 0.74);
+    // 官方设定：白色二头身小仓鼠，球形小尾巴（不是蓝色、不是长尾）。
     const tail = this.group(model, [0, 0.54, -0.43]);
-    this.sphere(tail, blue, [0, 0, 0], [0.15, 0.15, 0.15], [0, 0, 0], 18);
+    this.sphere(tail, fur, [0, 0, 0], [0.145, 0.145, 0.145], [0, 0, 0], 18);
     this.trackTail(tail);
 
     const head = this.group(model, [0, 1.25, 0.03]);
     this.sphere(head, fur, [0, 0, 0], [0.58, 0.53, 0.47]);
     for (const side of [-1, 1] as const) {
       const ear = this.group(head, [side * 0.38, 0.37, -0.025]);
-      this.sphere(ear, fur, [0, 0, 0], [0.135, 0.135, 0.10], [0, 0, 0], 18);
+      this.sphere(ear, fur, [0, 0, 0], [0.115, 0.115, 0.09], [0, 0, 0], 18);
       this.trackEar(ear, side);
-      this.eye(head, [side * 0.20, 0.005, 0.42], 0.076, { aspect: 0.92, style: 'dot' });
+      // 官方是「豆豆眼」：纯黑小圆点，没有眼白、没有瞳孔、也没有高光。
+      this.eye(head, [side * 0.20, 0.005, 0.42], 0.060, {
+        iris: new THREE.Color('#26262c'), aspect: 0.92, style: 'dot', glint: false,
+      });
     }
-    // Tiny w mouth plus the small dot below it, exactly as in the reference.
+    // 猫样 w 小嘴 + 嘴下一点，保持官方的极简脸。
     for (const side of [-1, 1] as const) {
       this.tube(head, ink, [[-0.05, 0.014, 0], [-0.018, -0.028, 0], [0.028, -0.026, 0], [0.055, 0.010, 0]], 0.010, [side * 0.036, -0.145, 0.49]);
     }
     this.sphere(head, ink, [0, -0.205, 0.49], [0.022, 0.016, 0.014], [0, 0, 0], 12);
-    this.blush(head, 0.39, -0.105, 0.36, 0.10);
-    // Three little lines inside each blush oval.
-    const blushLine = this.material(new THREE.Color('#e88fa6'));
-    for (const side of [-1, 1] as const) {
-      for (let i = 0; i < 3; i++) {
-        this.tube(head, blushLine, [
-          [side * 0.34 + i * 0.045, -0.085, 0.445],
-          [side * 0.35 + i * 0.045, -0.125, 0.445],
-        ], 0.008);
-      }
-    }
-    // Blue bow / headscarf with a small knot in the middle.
-    this.sphere(head, blue, [-0.21, 0.49, 0.02], [0.22, 0.15, 0.10], [0, 0, -0.16], 20);
-    this.sphere(head, blue, [0.21, 0.49, 0.02], [0.22, 0.15, 0.10], [0, 0, 0.16], 20);
-    this.sphere(head, blue, [0, 0.47, 0.09], [0.08, 0.075, 0.055], [0, 0, 0], 16);
-    this.tube(head, blue, [[-0.36, 0.43, 0.28], [-0.18, 0.37, 0.40], [0, 0.35, 0.44], [0.18, 0.37, 0.40], [0.36, 0.43, 0.28]], 0.032);
+    // 粉色圆腮红（官方标志），不加自创的腮红线条。
+    this.blush(head, 0.39, -0.105, 0.36, 0.115);
     this.trackHead(head);
 
-    // Mini weeding sickle held in the right paw, mounted on the wrist so it
-    // follows the whole arm chain. Blender-authored curved blade.
-    const grip = this.material(new THREE.Color('#8a5a3c'), 0.8);
+    // 官方形象是纯白二头身：不戴蓝色蝴蝶结/头巾，也不拿除草镰刀。
+    // 保留一个空组供下方动作状态机引用（避免改动动作链）。
     const sickle = this.group(model, [0.62, 0.52, 0.30], [0.2, -0.35, -0.55]);
-    const bladeMat = this.material(new THREE.Color('#c8ced6'), 0.42);
-    this.proto(sickle, 'sickle', bladeMat, [0, 0, 0], [1.25, 1.25, 1.25]);
-    this.capsule(sickle, grip, [0.02, -0.02, 0.01], 0.032, 0.16, [1, 1, 1], [0, 0, Math.PI / 2]);
 
     this.motion((time, state) => {
       const awake = 1 - state.sleep;
@@ -1832,12 +1819,10 @@ export class IndependentSpecies3D {
     const model = this.model!;
     const white = this.plush(p.fur);
     const patches = this.plush(p.secondary);
-    const pink = this.material(p.nose, 0.72);
     const ink = this.material(p.mouth);
-    const hornMat = this.material(new THREE.Color('#e8ddc8'), 0.72);
-    const earMat = this.material(new THREE.Color('#6d6d70'), 0.8);
+    const noseMat = this.material(new THREE.Color('#3a3a40'), 0.72);
 
-    // Q 版表情包牛：矮墩白面包身 + 黑色碎斑 + 大圆脸，弃用旧原型头
+    // 官方草地牛：黑白奶牛，圆润敦实，不规则黑斑，苦命脸；无角、无粉口鼻、无稻草。
     const body = this.group(model, [0, 0.72, 0]);
     this.sphere(body, white, [0, 0, 0], [0.62, 0.52, 0.82]);
     this.sphere(body, patches, [-0.50, 0.10, -0.20], [0.16, 0.26, 0.32], [0, 0, -0.14], 20);
@@ -1848,42 +1833,35 @@ export class IndependentSpecies3D {
     for (const side of [-1, 1] as const) {
       this.frontHand(model, side, {
         x: side * 0.27, y: 0.43, bodyZ: 0.82,
-        radius: 0.096, reach: 0.68, tilt: -1.25, fur: white, paw: patches, pad: pink, splay: 0.08,
+        radius: 0.096, reach: 0.68, tilt: -1.25, fur: white, paw: patches, pad: noseMat, splay: 0.08,
       });
       this.stubLeg(model, side * 0.42, 0.36, -0.48, 0.17, 0.25, white, patches, side, false);
     }
 
     const head = this.group(model, [0, 1.30, 0.54]);
     this.sphere(head, white, [0, 0, 0], [0.56, 0.50, 0.50]);
-    // 头顶碎斑 + 额头白色小菱形
-    this.sphere(head, patches, [-0.28, 0.28, 0.26], [0.17, 0.12, 0.09], [0, 0, -0.20], 20);
-    this.sphere(head, patches, [0.30, 0.26, 0.26], [0.14, 0.10, 0.08], [0, 0, 0.22], 20);
-    this.box(head, white, [0, 0.40, 0.33], [0.085, 0.085, 0.02], [0, 0, Math.PI / 4]);
+    // 不规则黑白花斑：眉心一道竖纹 + 两侧额斑（官方标志）
+    this.tube(head, patches, [[0, 0.38, 0.40], [0, 0.22, 0.47], [0, 0.10, 0.49]], 0.045);
+    this.sphere(head, patches, [-0.30, 0.27, 0.28], [0.16, 0.12, 0.10], [0, 0, -0.20], 20);
+    this.sphere(head, patches, [0.31, 0.26, 0.28], [0.14, 0.11, 0.09], [0, 0, 0.22], 20);
 
     for (const side of [-1, 1] as const) {
-      // 圆润小角 + 横椭圆耳朵
-      const horn = this.group(head, [side * 0.28, 0.42, -0.06], [0, 0, -side * 0.35]);
-      this.roundHorn(horn, [0, 0.10, 0], hornMat, 0.065, 0.18);
-      const ear = this.group(head, [side * 0.50, 0.10, -0.02], [0, 0, -side * 0.14]);
-      this.sphere(ear, earMat, [side * 0.08, 0, 0], [0.20, 0.10, 0.13], [0, 0, side * 0.10], 18);
+      // 奶牛小垂耳，没有角
+      const ear = this.group(head, [side * 0.50, 0.06, -0.02], [0, 0, -side * 0.20]);
+      this.sphere(ear, patches, [side * 0.08, 0, 0], [0.17, 0.10, 0.12], [0, 0, side * 0.10], 18);
       this.trackEar(ear, side);
-      // 表情包呆滞眼：黑色小豆豆眼 + 平直眉
-      this.eye(head, [side * 0.24, 0.10, 0.43], 0.088, { iris: p.mouth, pupil: BLACK, sclera: true });
-      const brow = this.brow(head, [side * 0.24, 0.24, 0.43], 0.12, 0, patches);
-      brow.scale.y = 1.3;
+      // 苦命倒八字眉 + 平静的小豆豆眼
+      this.eye(head, [side * 0.24, 0.035, 0.45], 0.082, { iris: BLACK, pupil: BLACK, style: 'dot', glint: false });
+      const brow = this.brow(head, [side * 0.24, 0.20, 0.45], 0.13, 0, patches);
+      brow.rotation.z = -side * 0.32;
     }
-    // 粉色口鼻 + 两粒鼻孔 + 震惊的 O 嘴
-    this.sphere(head, pink, [0, -0.22, 0.40], [0.28, 0.17, 0.14]);
+    // 奶牛深色小鼻；嘴角淡淡上弧，似笑非笑的苦命表情
+    this.sphere(head, noseMat, [0, -0.17, 0.47], [0.20, 0.12, 0.08], [0, 0, 0], 20);
     for (const side of [-1, 1] as const) {
-      this.sphere(head, ink, [side * 0.11, -0.20, 0.50], [0.04, 0.03, 0.02], [0, 0, 0], 12);
+      this.sphere(head, ink, [side * 0.08, -0.15, 0.53], [0.028, 0.022, 0.015], [0, 0, 0], 12);
     }
-    const mouthDark = this.sphere(head, ink, [0, -0.34, 0.48], [0.085, 0.12, 0.024], [0, 0, 0], 20);
-    this.mesh(head, new THREE.TorusGeometry(0.095, 0.024, 12, 24), pink, [0, -0.34, 0.485], [1, 1.25, 1]);
-
-    // Straw dangling from the mouth; drops and gets chewed back on a cycle.
-    const strawMat = this.material(new THREE.Color('#9fbf4a'), 0.82);
-    const strawBase: Vec3 = [0.03, -0.36, 0.50];
-    const straw = this.proto(head, 'straw', strawMat, strawBase, [1, 1, 1], [0, 0, Math.PI / 2 + 0.25]);
+    // 浅浅的弧形嘴角（不是 O 嘴、不是粉色大鼻）
+    this.tube(head, ink, [[-0.14, -0.33, 0.44], [-0.07, -0.37, 0.47], [0, -0.38, 0.48], [0.07, -0.37, 0.47], [0.14, -0.33, 0.44]], 0.011);
     this.trackHead(head);
 
     const tail = this.group(model, [0, 0.94, -0.72]);
@@ -1891,29 +1869,22 @@ export class IndependentSpecies3D {
     this.sphere(tail, patches, [0.18, -0.52, -0.08], [0.08, 0.13, 0.07], [0, 0, -0.20], 16);
     this.trackTail(tail);
 
-    // "牛惊": the head jerks back, eyes widen and the O-mouth pops open.
+    // 苦命脸：无奈地轻轻晃头、尾巴慢摆，偶尔木然地慢慢转头。
     this.motion((time, state) => {
-      const shock = beatMotion(time, 8.4, 2.8, 4.8);
       const awake = 1 - state.sleep;
+      const sigh = beatMotion(time, 8.4, 2.8, 4.8);
       if (this.head) {
-        this.head.node.rotation.x -= shock * 0.16;
-        this.head.node.position.y += shock * 0.035;
+        this.head.node.rotation.x += sigh * 0.10;
+        this.head.node.position.y -= sigh * 0.02;
         this.head.node.rotation.y += Math.sin(time * 0.55) * 0.035 * awake;
       }
-      for (const eye of this.eyes) eye.node.scale.y *= 1 + shock * 0.22;
-      mouthDark.scale.y = 0.12 * (1 + shock * 0.30);
       if (this.tail) {
-        this.tail.node.rotation.x += shock * 0.18;
+        this.tail.node.rotation.x += sigh * 0.14;
         this.tail.node.rotation.z += followBeat(time, 8.4, 2.8, 4.8, 0.14) * 0.14;
       }
-      // Straw slips out of the mouth on a slow cycle, then a sudden head turn.
-      const dropout = ((time % 11.0) + 11.0) % 11.0;
-      const drop = dropout > 6.5 && dropout < 8.6 ? Math.sin(((dropout - 6.5) / 2.1) * Math.PI) : 0;
-      straw.position.set(strawBase[0] + drop * 0.22, strawBase[1] - drop * 0.30, strawBase[2]);
-      straw.rotation.z = Math.PI / 2 + 0.25 - drop * 0.9;
-      straw.rotation.x = drop * 0.5;
-      const jerk = dropout > 8.6 && dropout < 9.1 ? Math.sin(((dropout - 8.6) / 0.5) * Math.PI) : 0;
-      if (this.head) this.head.node.rotation.y += jerk * 0.28 * awake;
+      const dull = ((time % 11.0) + 11.0) % 11.0;
+      const jerk = dull > 8.6 && dull < 9.1 ? Math.sin(((dull - 8.6) / 0.5) * Math.PI) : 0;
+      if (this.head) this.head.node.rotation.y += jerk * 0.20 * awake;
     });
   }
 
@@ -1923,13 +1894,14 @@ export class IndependentSpecies3D {
     const fur = this.plush(p.fur);
     const dark = this.plush(p.secondary);
     const ink = this.material(p.mouth);
-    const muzzleMat = this.plush(new THREE.Color('#f59b1f'));
-    const shorts = this.material(new THREE.Color('#a9602e'), 0.82);
+    const muzzleMat = this.plush(new THREE.Color('#f0a93c'));
+    const shorts = this.material(new THREE.Color('#4a90d9'), 0.78);
 
-    // Q 版水豚噜噜：矮墩芒果面包身 + 棕色短裤，橘子顶在头上
+    // 官方水豚噜噜：佛系水豚 + 头顶橘子 + 蓝色短裤 + 露齿笑
     const body = this.group(model, [0, 0.66, 0]);
     this.sphere(body, fur, [0, 0, 0], [0.60, 0.48, 0.76]);
-    this.sphere(body, shorts, [0, -0.26, -0.22], [0.52, 0.15, 0.28], [0, 0, 0], 20);
+    this.sphere(body, shorts, [0, -0.28, -0.18], [0.55, 0.20, 0.34], [0, 0, 0], 20);
+    this.sphere(body, shorts, [0, -0.20, 0.30], [0.55, 0.13, 0.28], [0, 0, 0], 20);
     for (const side of [-1, 1] as const) {
       this.tube(body, dark, [[side * 0.18, -0.36, 0.0], [side * 0.27, -0.28, 0.01], [side * 0.31, -0.17, 0.0]], 0.011);
     }
@@ -1954,7 +1926,9 @@ export class IndependentSpecies3D {
       this.sphere(ear, dark, [0, 0, 0], [0.09, 0.10, 0.07], [0, 0, 0], 16);
       this.trackEar(ear, side);
     }
-    this.mouthCurve(head, [0, -0.24, 0.46], 0.09, 0.0, ink, 0.013);
+    // 官方露齿笑：一条上扬的深色笑弧 + 两颗白门牙（佛系大白牙）。
+    this.mouthCurve(head, [0, -0.26, 0.47], 0.13, 0.030, ink, 0.016);
+    this.teeth(head, -0.27, 0.485, 0.062, 0.058);
     this.trackHead(head);
 
     const orangeBase: Vec3 = [0, 0.46, 0.0];
@@ -1999,12 +1973,9 @@ export class IndependentSpecies3D {
     this.sphere(body, whiteBelly, [0, -0.12, 0.34], [0.34, 0.36, 0.10], [0, 0, 0], 24);
     this.trackBody(body);
 
-    // Broad flat beaver tail with the cross-hatched texture.
-    const tail = this.group(model, [0.16, 0.24, -0.40], [0.06, -0.30, 0]);
-    this.proto(tail, 'beaver_tail', tailMat, [0, 0, -0.16], [0.58, 0.15, 0.66]);
-    for (let i = -2; i <= 2; i++) {
-      this.tube(tail, ink, [[i * 0.14, 0.075, -0.54], [i * 0.14, 0.09, -0.20], [i * 0.14, 0.065, 0.06]], 0.008);
-    }
+    // 官方露比是河狸，但形象里尾巴很小、收在身侧，不做夸张的大扁尾。
+    const tail = this.group(model, [0.12, 0.32, -0.40], [0.10, -0.20, 0]);
+    this.sphere(tail, tailMat, [0, 0, -0.10], [0.22, 0.10, 0.26], [0, 0, 0], 18);
     this.trackTail(tail);
 
     const loopyArms: SoftLimbRef[] = [];
@@ -2027,19 +1998,20 @@ export class IndependentSpecies3D {
       this.trackLimb(foot, side, false, Math.PI + side * 0.5);
     }
 
-    const head = this.group(model, [0, 1.40, 0.02]);
-    this.sphere(head, fur, [0, 0, 0], [0.60, 0.56, 0.52]);
+    const head = this.group(model, [0, 1.32, 0.02]);
+    this.sphere(head, fur, [0, 0, 0], [0.62, 0.58, 0.53]);
     for (const side of [-1, 1] as const) {
-      const ear = this.group(head, [side * 0.42, 0.30, -0.04]);
+      const ear = this.group(head, [side * 0.42, 0.32, -0.04]);
       this.sphere(ear, fur, [0, 0, 0], [0.14, 0.15, 0.11], [0, 0, 0], 18);
       this.sphere(ear, this.material(new THREE.Color('#f7d9df')), [0, 0, 0.075], [0.06, 0.065, 0.02], [0, 0, 0], 14);
       this.trackEar(ear, side);
-      this.eye(head, [side * 0.20, 0.04, 0.43], 0.106, { iris: BLACK, pupil: BLACK, aspect: 1.05, style: 'dot', sclera: true });
+      this.eye(head, [side * 0.21, 0.06, 0.46], 0.104, { iris: BLACK, pupil: BLACK, aspect: 1.05, style: 'dot', sclera: true });
     }
-    // Big purple oval nose and open smile with two teeth.
-    this.sphere(head, this.material(new THREE.Color('#6d1d53'), 0.42), [0, -0.10, 0.47], [0.095, 0.075, 0.045], [0, 0, 0], 22);
-    this.sphere(head, ink, [0, -0.24, 0.45], [0.12, 0.085, 0.028], [0, 0, 0], 20);
-    this.teeth(head, -0.25, 0.48, 0.075, 0.075);
+    // 官方露比：小粉鼻 + 张嘴笑 + 两颗招牌兔牙（没有紫色大鼻）。
+    this.sphere(head, this.material(new THREE.Color('#e8718f'), 0.52), [0, -0.09, 0.50], [0.062, 0.048, 0.038], [0, 0, 0], 20);
+    this.sphere(head, ink, [0, -0.25, 0.47], [0.115, 0.080, 0.026], [0, 0, 0], 20);
+    this.teeth(head, -0.27, 0.50, 0.072, 0.072);
+    this.blush(head, 0.42, -0.14, 0.38, 0.095);
 
     // Single Blender-authored ahoge (one soft tuft) instead of two thin spikes.
     const tufts: THREE.Group[] = [];
@@ -2048,11 +2020,7 @@ export class IndependentSpecies3D {
     this.trackEar(tuft, -1);
     tufts.push(tuft);
 
-    // Pink bow hair clip on the other side of the head.
-    const bowMat = this.material(new THREE.Color('#e86a93'), 0.66);
-    const bow = this.group(head, [0.32, 0.40, 0.10], [0, 0, -0.20]);
-    this.proto(bow, 'bow', bowMat, [0, 0, 0], [0.52, 0.52, 0.52]);
-    this.trackEar(bow, 1);
+    // 官方基础形象只有一根呆毛，不加自创的蓝色皇冠/蝴蝶结发夹。
     this.trackHead(head);
 
     // Friendly wave with the raised paw, tail slap and swaying tufts.
@@ -2096,16 +2064,11 @@ export class IndependentSpecies3D {
     const fur = this.plush(p.fur);
     const ink = this.material(p.mouth);
     const blushMat = this.material(new THREE.Color('#e6a96f'), 0.86);
-    const rose = this.material(new THREE.Color('#e05260'), 0.62);
-    const leaf = this.material(new THREE.Color('#6b9a4a'), 0.70);
-    const bowYellow = this.material(new THREE.Color('#f2c14e'), 0.66);
 
+    // 官方一二布布：圆滚滚的简约小熊，胸口一块浅色肚皮，没有玫瑰/领结/缝线。
     const body = this.group(model, [0, 0.62, 0]);
     this.sphere(body, fur, [0, 0, 0], [0.56, 0.54, 0.46]);
-    // Yellow bow tie on the chest.
-    this.sphere(body, bowYellow, [-0.14, 0.24, 0.40], [0.15, 0.095, 0.05], [0, 0, -0.12], 18);
-    this.sphere(body, bowYellow, [0.14, 0.24, 0.40], [0.15, 0.095, 0.05], [0, 0, 0.12], 18);
-    this.sphere(body, bowYellow, [0, 0.24, 0.44], [0.065, 0.065, 0.04], [0, 0, 0], 16);
+    this.sphere(body, this.plush(new THREE.Color('#e6c4a0')), [0, -0.14, 0.34], [0.34, 0.32, 0.14], [0, 0, 0], 22);
     this.trackBody(body);
 
     const bubuArms: SoftLimbRef[] = [];
@@ -2123,74 +2086,38 @@ export class IndependentSpecies3D {
         true, side * 0.5,
       );
       bubuArms.push(arm);
-      if (side < 0) {
-        // Red rose held in the left paw - mounted on the wrist so it follows
-        // the whole arm chain instead of floating beside the shoulder.
-        this.tube(arm.wrist, leaf, [[0, -0.04, 0.12], [-0.02, -0.14, 0.15], [-0.05, -0.22, 0.17]], 0.020);
-        this.sphere(arm.wrist, leaf, [-0.05, -0.13, 0.18], [0.10, 0.04, 0.028], [0, 0, 0.5], 12);
-        for (let i = 0; i < 6; i++) {
-          const a = (i / 6) * Math.PI * 2;
-          this.sphere(arm.wrist, rose, [Math.cos(a) * 0.075, 0.10 + Math.sin(a) * 0.075, 0.20], [0.075, 0.075, 0.05], [0, 0, 0], 14);
-        }
-        this.sphere(arm.wrist, rose, [0, 0.10, 0.25], [0.065, 0.065, 0.045], [0, 0, 0], 14);
-      }
       const foot = this.group(model, [side * 0.26, 0.10, 0.26]);
       this.sphere(foot, this.material(p.paw), [0, 0, 0], [0.22, 0.11, 0.27], [0, 0, 0], 20);
       this.trackLimb(foot, side, false, Math.PI + side * 0.5);
     }
 
     const head = this.group(model, [0, 1.40, 0.02]);
-    this.sphere(head, fur, [0, 0, 0], [0.58, 0.55, 0.52]);
+    this.sphere(head, fur, [0, 0, 0], [0.60, 0.57, 0.53]);
     for (const side of [-1, 1] as const) {
-      const ear = this.group(head, [side * 0.38, 0.38, -0.03]);
-      if (side > 0) {
-        // Right ear droops like a worn plush toy (Blender floppy-ear proto).
-        this.proto(ear, 'floppy_ear', fur, [0.02, -0.12, 0], [0.95, 1.15, 0.75], [0, 0, 0.55]);
-      } else {
-        this.sphere(ear, fur, [0, 0, 0], [0.175, 0.175, 0.135], [0, 0, 0], 20);
-      }
+      // 官方圆脑袋小熊：两只对称立圆耳，不垂耳。
+      const ear = this.group(head, [side * 0.40, 0.38, -0.03]);
+      this.sphere(ear, fur, [0, 0, 0], [0.175, 0.175, 0.135], [0, 0, 0], 20);
       this.sphere(ear, this.material(p.innerEar), [0, 0, 0.105], [0.095, 0.095, 0.03], [0, 0, 0], 16);
       this.trackEar(ear, side);
-      // Mismatched button eyes: one higher, one lower, neither one blinks.
-      const buttonMat = this.material(new THREE.Color(side < 0 ? '#3a2a22' : '#4a3529'), 0.55);
-      const by = side < 0 ? 0.085 : 0.015;
-      this.proto(head, 'button_eye', buttonMat, [side * 0.19, by, 0.46], side < 0 ? [1.36, 1.36, 1.36] : [1.12, 1.12, 1.36]);
-      this.sphere(head, this.material(new THREE.Color('#d8c9b0')), [side * 0.19 - 0.026, by + 0.026, 0.492], [0.019, 0.019, 0.010], [0, 0, 0], 10);
-      this.sphere(head, blushMat, [side * 0.34, -0.12, 0.38], [0.105, 0.07, 0.024], [0, 0, 0], 16);
-      for (let i = 0; i < 2; i++) {
-        this.tube(head, this.material(new THREE.Color('#c9864f')), [
-          [side * 0.31 + i * 0.05, -0.10, 0.40],
-          [side * 0.33 + i * 0.05, -0.15, 0.40],
-        ], 0.006);
-      }
+      // 干净的黑豆眼 + 浅粉腮红，没有纽扣/高低眼/缝线。
+      this.eye(head, [side * 0.20, 0.05, 0.47], 0.086, { iris: BLACK, pupil: BLACK, style: 'dot', glint: false });
+      this.sphere(head, blushMat, [side * 0.36, -0.12, 0.40], [0.10, 0.065, 0.024], [0, 0, 0], 16);
     }
-    // Crooked stitched mouth: a slightly slanted seam with vertical stitches.
-    const threadMat = this.material(new THREE.Color('#8a6248'), 0.8);
-    this.tube(head, ink, [[-0.09, -0.16, 0.46], [-0.03, -0.19, 0.47], [0.03, -0.17, 0.47], [0.09, -0.20, 0.46]], 0.008);
-    for (let i = 0; i < 4; i++) {
-      const sx = -0.075 + i * 0.05;
-      this.tube(head, threadMat, [[sx, -0.175, 0.47], [sx + 0.008, -0.21, 0.47]], 0.006);
-    }
-    // A loose thread poking out at the corner of the seam.
-    const looseThread = this.group(head, [0.10, -0.20, 0.46]);
-    this.tube(looseThread, threadMat, [[0, 0, 0], [0.05, 0.04, 0], [0.08, 0.02, 0]], 0.005);
+    // 简约小熊脸：深色小鼻 + 温柔的 w 形嘴。
+    this.sphere(head, ink, [0, -0.10, 0.52], [0.058, 0.045, 0.032], [0, 0, 0], 16);
+    this.tube(head, ink, [[-0.09, -0.20, 0.50], [-0.045, -0.235, 0.52], [0, -0.215, 0.53], [0.045, -0.235, 0.52], [0.09, -0.20, 0.50]], 0.011);
     this.trackHead(head);
 
-    // Calm nod and an occasional soft wave - Bubu never panics.
+    // 官方布布：安静地轻轻点头，偶尔抬手打招呼，不再有耷拉/松线的破旧感。
     this.motion((time, state) => {
       const awake = 1 - state.sleep;
       const cycle = ((time % 7.6) + 7.6) % 7.6;
       const wave = cycle > 3.4 && cycle < 5.8 ? Math.sin(((cycle - 3.4) / 2.4) * Math.PI) : 0;
-      // Slumped plush: occasionally collapses, head lolls to one side.
-      const slumpCycle = ((time % 7.6) + 7.6) % 7.6;
-      const slump = slumpCycle > 5.8 && slumpCycle < 7.2 ? Math.sin(((slumpCycle - 5.8) / 1.4) * Math.PI) : 0;
-      model.position.y -= slump * 0.06 * awake;
-      if (this.body) this.body.node.rotation.z += slump * 0.05;
+      if (this.body) this.body.node.rotation.z += Math.sin(time * 1.1) * 0.02 * awake;
       if (this.head) {
-        this.head.node.rotation.x += Math.sin(time * 0.85) * 0.022 * awake + wave * 0.06 + slump * 0.12;
-        this.head.node.rotation.z += Math.sin(time * 0.6) * 0.018 * awake - slump * 0.20;
+        this.head.node.rotation.x += Math.sin(time * 0.85) * 0.028 * awake + wave * 0.06;
+        this.head.node.rotation.z += Math.sin(time * 0.6) * 0.020 * awake;
       }
-      looseThread.rotation.z = Math.sin(time * 2.4) * 0.12 * awake + slump * 0.5;
       for (const limb of this.limbs) {
         if (limb.front && limb.side > 0) {
           limb.node.rotation.z += wave * 0.85;

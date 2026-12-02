@@ -1,5 +1,9 @@
 import { renderSpecies2d, renderSpeciesPreview2d, type PetMood } from '../src/speciesRenderer2d';
-import { resolveCustomSkin, type CatSkinConfig } from '../src/catSkins';
+import { resolveCustomSkin, DEFAULT_BUILTIN_CATS, type CatSkinConfig } from '../src/catSkins';
+
+// 2D 验收页按 id 取内置皮肤。
+(window as unknown as { __skins: Record<string, CatSkinConfig> }).__skins =
+  Object.fromEntries(DEFAULT_BUILTIN_CATS.map((s) => [s.id, s]));
 
 interface PreviewApi {
   render: (ctx: CanvasRenderingContext2D, skin: CatSkinConfig, w: number, h: number) => void;
