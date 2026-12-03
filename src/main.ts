@@ -1,53 +1,54 @@
-import './style.css';
-import './desktopPetTheme.css';
+import './pet.css';
+import type { PadPoint } from './trackpad';
+import { syncDeskOptions } from './deskOptions';
 import { invoke } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
+import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   DEFAULT_TAIL_KEY_IDS,
-  KuroCatEngine,
   type KeyboardOrientation,
-  type PeekEdge,
   type TailKeyMode,
-} from './catEngine';
+} from './tailKeyTypes';
+import type { KuroCatEngine, PeekEdge } from './catEngine';
 import { catAudio } from './audio';
-import { createHandoverController, type HandoverController } from './handoverFilm';
 import { fileEaterFx } from './fileEaterFx';
-import { AgentCompanionController, type AgentCompanionEvent } from './agentCompanion';
-import { SystemMonitor, type SystemMetrics, type SystemMonitorStyle } from './systemMonitor';
+import { SystemMonitor, type SystemMetrics } from './systemMonitor';
 import {
-  CompanionFeatures,
-  type CompanionAction,
-  type CompanionFlags,
-} from './companionFeatures';
+  AgentCompanionController,
+  computeAgentBubbleAnchor,
+  type AgentCompanionEvent,
+} from './agentCompanion';
+import { applyPetInteraction, type PetInteractionEvent } from './petInteraction';
+import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
 import {
-  applyPetCareAction,
-  getPetCareState,
-  petCareNeeds,
-  petCareWarning,
-  tickPetCare,
-  type PetCareAction,
-  type PetCareState,
-} from './petCare';
-import { isIndependentSpecies, type PetMood } from './speciesRenderer2d';
-import { DEFAULT_BUILTIN_CATS, resolveSpecies, type CatSkinConfig } from './catSkins';
+  buildNameTagConfigForCat,
+  isNameTagMaterial,
+  resolveCatNameTagEntry,
+  sanitizeTagName,
+  type CatNameTagEntry,
+  type CatNameTagMap,
+} from './catNameTag';
 import {
   getKeyboardLayout,
-  normalizeKeyboardTheme,
+  isKeyboardLayoutId,
+  normalizeKeyboardLayout,
   resolveKeyByVk,
   type KeyboardLayoutDef,
   type KeyboardLayoutId,
-  type KeyboardThemeId,
   type KeySpec,
 } from './keyboardLayout';
 import type { CollarColorId, KuroCatEngine3D } from './catEngine3d';
+import type { HandoverStageGeometry, HandoverStageHost } from './handoverStage';
+import { TREAT_FLAVORS, type TreatFlavor, type TreatStatusSnapshot } from './treatTypes';
 import {
   applyDomTranslations,
   isMacPlatform,
   isWindowsPlatform,
   localizeBreedName,
   normalizeLanguageSetting,
+  onLocaleLoaded,
   setActiveLocale,
+  setActiveLocaleAsync,
   t,
 } from './i18n';
 
@@ -60,17 +61,26 @@ interface AppSettings {
   scale: number;
   opacity?: number;
   alwaysOnTop: boolean;
+  yieldOnFullscreen?: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
   soundEnabled: boolean;
+  idlePurrEnabled?: boolean;
   typingSoundEnabled?: boolean;
+  soundVolume?: number;
+  soundMuted?: boolean;
+  expressionHotkeys?: boolean;
+  pauseHotkey?: string;
   autostart: boolean;
+  autostartAdmin?: boolean;
   catBreed: string;
+  laoWuHandover?: boolean;
   mcpEnabled: boolean;
   mcpPort: number;
   keyboardLayout: KeyboardLayoutId;
+  trackpadEnabled?: boolean;
+  whiteKeyboard?: boolean;
   keyboardOrientation: KeyboardOrientation;
-  keyboardTheme?: KeyboardThemeId;
   privacyPasswordGuard: boolean;
   tailKeyMode: TailKeyMode;
   tailKeyIds: string[];
@@ -82,16 +92,19 @@ interface AppSettings {
   liveHidePet?: boolean;
   renderMode?: DesktopRenderMode;
   collarColor?: CollarColorId;
+  catNameTags?: CatNameTagMap;
   headphoneMode?: HeadphoneMode;
+  tabletMode?: 'auto' | 'mouse' | 'tablet';
+  gamepadMode?: 'auto' | 'off' | 'on';
+  eyeGazeMode?: 'screen' | 'window';
   fpsCap?: number;
   language?: string;
-  companionBond?: boolean;
-  companionAmbient?: boolean;
-  companionProactive?: boolean;
-  companionTypingSemantics?: boolean;
+  treatFlavor?: TreatFlavor;
+  treatFedCount?: number;
+  // System monitor (local feature)
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
-  systemStyle?: SystemMonitorStyle;
+  systemStyle?: 'classic' | 'compact' | 'speed';
   systemShowCpu?: boolean;
   systemShowMem?: boolean;
   systemShowNet?: boolean;
@@ -101,7 +114,8 @@ interface AppSettings {
 type InputEvent =
   | { kind: 'keyDown'; vk: number; scan: number; repeat: boolean }
   | { kind: 'keyUp'; vk: number; scan: number }
-  | { kind: 'mouseDown'; button: string }
+  | { kind: 'trackpad'; points: PadPoint[] }
+  | { kind: 'mouseDown'; button: string; point?: PadPoint }
   | { kind: 'mouseUp'; button: string }
   | { kind: 'mouseWheel'; delta: number }
   | { kind: 'mouseMove'; x: number; y: number; nx: number; ny: number }
@@ -126,8 +140,6 @@ interface UpdateInfo {
   assetSize: number | null;
   installKind: string;
   notesSummary: string;
-  /** True when the REST API was blocked and we fell back to Atom / local info. */
-  checkDegraded?: boolean;
 }
 
 interface UpdateProgressEvent {
@@ -137,7 +149,6 @@ interface UpdateProgressEvent {
 }
 
 const DISMISSED_UPDATE_STORAGE_KEY = 'kurocat_dismissed_update_version';
-const DESKTOPPET_RELEASES_PAGE = 'https://gitee.com/wang-yimou/DesktopPet/releases/latest';
 
 function loadDismissedVersion(): string | null {
   try {
@@ -156,16 +167,19 @@ function saveDismissedVersion(version: string): void {
   }
 }
 
-let appVersion = '1.0.9';
+let appVersion = '1.1.0';
 let latestUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
 let dismissedVersion: string | null = loadDismissedVersion();
-let currentToastKind: 'update' | 'admin' | 'transient' | null = null;
+let currentToastKind: 'update' | 'admin' | 'wayland' | 'transient' | null = null;
 let toastAutoHideTimer: number | null = null;
 const ADMIN_HINT_DISMISSED_KEY = 'kurocat_admin_game_hint_dismissed';
+const WAYLAND_HINT_DISMISSED_KEY = 'kurocat_wayland_input_hint_dismissed';
+const WAYLAND_INPUT_FIX_CMD = 'sudo usermod -aG input "$USER"';
 let adminHintShownThisSession = false;
 let sliderDragging = false;
 let opacitySliderDragging = false;
+let volumeSliderDragging = false;
 let altOverride = false;
 let lastKnownLockState: boolean | null = null;
 let syncWin7OverlayFn: ((focusMenu?: boolean) => void) | null = null;
@@ -183,17 +197,26 @@ let settings: AppSettings = {
   scale: 1,
   opacity: 1,
   alwaysOnTop: true,
+  yieldOnFullscreen: false,
   clickThroughLocked: false,
   showKeyBubbles: true,
   soundEnabled: true,
+  idlePurrEnabled: false,
   typingSoundEnabled: false,
+  soundVolume: 1,
+  soundMuted: false,
+  expressionHotkeys: true,
+  pauseHotkey: 'Alt+Shift+P',
   autostart: false,
+  autostartAdmin: false,
   catBreed: 'black',
+  laoWuHandover: true,
   mcpEnabled: true,
   mcpPort: 27420,
-  keyboardLayout: '65',
+  keyboardLayout: isMacPlatform() ? 'macbook' : '65',
+  trackpadEnabled: false,
+  whiteKeyboard: false,
   keyboardOrientation: 'cat',
-  keyboardTheme: 'oat',
   privacyPasswordGuard: true,
   tailKeyMode: 'smart',
   tailKeyIds: [...DEFAULT_TAIL_KEY_IDS],
@@ -202,13 +225,15 @@ let settings: AppSettings = {
   liveHidePet: false,
   renderMode: '3d',
   collarColor: 'none',
+  catNameTags: {},
   headphoneMode: 'off',
+  tabletMode: 'auto',
+  gamepadMode: 'auto',
+  eyeGazeMode: 'screen',
   fpsCap: 0,
   language: 'auto',
-  companionBond: true,
-  companionAmbient: true,
-  companionProactive: false,
-  companionTypingSemantics: false,
+  treatFlavor: 'tuna',
+  treatFedCount: 0,
   systemMonitorEnabled: true,
   systemMonitorInterval: 3,
   systemStyle: 'classic',
@@ -219,287 +244,45 @@ let settings: AppSettings = {
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
-/** 最近一次已落盘的动物 id：换肤过场统一由 kuro-settings 广播驱动，本地 patch 与跨窗口设置不会重复播放。 */
-let confirmedBreedId = settings.catBreed;
 
 const canvas = document.getElementById('pet-canvas') as HTMLCanvasElement;
 let canvas3d = document.getElementById('pet-canvas-3d') as HTMLCanvasElement;
-const handoverCanvas = document.getElementById('handover-canvas') as HTMLCanvasElement;
-/** 换肤交接动画控制器（懒加载：首次换肤时创建，0 成本待机）。 */
-let handoverController: HandoverController | null = null;
 
-function getHandoverController(): HandoverController {
-  if (!handoverController) {
-    handoverController = createHandoverController(
-      handoverCanvas,
-      {
-        // 隐私模式必须立即中断动画（避免桌宠在密码界面做换肤过场）。
-        isInterrupted: () => privacyActive,
-        // 过场层接管画面：藏起底层 canvas，避免换皮后的新动物从过场层透明处透出。
-        beginCover: () => {
-          if (active3d) canvas3d.classList.add('hidden');
-          else canvas.classList.add('hidden');
-          handoverCanvas.classList.remove('hidden');
-        },
-        finish: () => {
-          // 换肤本身由 syncEngine3DState/applySettingsPatch 完成，这里只收尾动画层：
-          // 隐藏覆盖、恢复底层 3D canvas（动画期间隐藏以避免新动物透出重叠）。
-          handoverCanvas.classList.add('hidden');
-          if (active3d) canvas3d.classList.remove('hidden');
-          else canvas.classList.remove('hidden');
-        },
-        playVoice: (species) => catAudio.playCreatureVoice(species as never, 'play'),
-      },
-      () => catList.find((c) => c.id === settings.catBreed) ?? null,
-    );
-  }
-  return handoverController;
-}
-let canvas3dMouseDownListener: ((e: MouseEvent) => void) | null = null;
-let canvas3dContextMenuListener: ((e: MouseEvent) => void) | null = null;
-let canvas3dDblClickListener: (() => void) | null = null;
-let canvas3dDirty = false;
-let settingsPatchSeq = 0;
-const menuEl = document.getElementById('context-menu') as HTMLDivElement;
-const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
-const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
-const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
-const opacitySliderEl = document.getElementById('opacity-slider') as HTMLInputElement | null;
-const opacityValueEl = document.getElementById('opacity-value') as HTMLButtonElement | null;
-const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
-const updateToastTextEl = document.getElementById('update-toast-text') as HTMLSpanElement;
-const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLButtonElement;
-const btnToastUnlockEl = document.getElementById('btn-toast-unlock') as HTMLButtonElement;
-const btnToastAdminEl = document.getElementById('btn-toast-admin') as HTMLButtonElement | null;
-const btnToastOpenEl = document.getElementById('btn-toast-open') as HTMLButtonElement;
-const btnToastCloseEl = document.getElementById('btn-toast-close') as HTMLButtonElement;
-const tailPickerBarEl = document.getElementById('tail-picker-bar') as HTMLDivElement;
-const tailPickerTitleEl = document.getElementById('tail-picker-title') as HTMLSpanElement;
-const tailPresetButtons = tailPickerBarEl.querySelectorAll<HTMLButtonElement>('.tail-picker-presets [data-tailpreset]');
-const btnTailDoneEl = document.getElementById('btn-tail-done') as HTMLButtonElement;
-const btnTailCancelEl = document.getElementById('btn-tail-cancel') as HTMLButtonElement;
-const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
-const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
-const agentBubbleEl = document.getElementById('agent-bubble') as HTMLDivElement | null;
+/* ---------------- System monitor (local feature) ---------------- */
 const sysCapsuleEl = document.getElementById('sys-capsule') as HTMLDivElement | null;
 const sysContextMenuEl = document.getElementById('sys-context-menu') as HTMLDivElement | null;
-const careQuickbarEl = document.getElementById('care-quickbar') as HTMLDivElement | null;
-/**
- * Cheap one-shot WebGL probe used before we ever import Three.js.
- * Chromium refuses `failIfMajorPerformanceCaveat` contexts when it would have
- * to fall back to SwiftShader/WARP (the "no GPU" case), so this keeps those
- * machines on the 2D canvas instead of paying for a software-rendered 3D scene.
- */
-function hasHardwareWebGL(): boolean {
-  try {
-    const probe = document.createElement('canvas');
-    probe.width = 1;
-    probe.height = 1;
-    const gl = probe.getContext('webgl2', { failIfMajorPerformanceCaveat: true });
-    if (!gl) return false;
-    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '') : '';
-    const software = /swiftshader|software|llvmpipe|basic render|mesa offscreen|warp/i.test(renderer);
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return !software;
-  } catch {
-    return false;
-  }
-}
-
-const engine = new KuroCatEngine(canvas);
-engine.onDeepSleep = () => {
-  void invoke('trim_idle_memory').catch(() => {});
-};
-
-// Lazy-loaded Three.js 3D engine (NEVER imported when user stays in 2D mode -> +0 MB overhead!)
-let engine3d: KuroCatEngine3D | null = null;
-let loading3dPromise: Promise<void> | null = null;
-let dispose3dTimer: number | null = null;
-const IDLE_3D_DISPOSE_MS = 8000;
-const hardwareWebglAvailable = hasHardwareWebGL();
-// No GPU / software-only WebGL: stay on the 2D canvas from the first frame.
-// This avoids both the Three.js download and a SwiftShader-backed GL context.
-let webgl3dUnavailable = !hardwareWebglAvailable;
-let isWin7Ulw = false;
-let active3d = false;
-let privacyActive = false;
-let gameActive = false;
-
-const agentCompanion = new AgentCompanionController({
-  bubbleEl: agentBubbleEl,
-  getTarget: () => (active3d && engine3d ? engine3d : engine),
-  is3DTarget: () => Boolean(active3d && engine3d),
-  allowSound: () => settings.soundEnabled !== false,
-});
-
-/** CPU/memory monitor: capsule + sober alerts + physical vibe for the pet. */
-const systemMonitor = new SystemMonitor(sysCapsuleEl, {
-  onMetrics: (_m, vibe) => {
-    engine.setSystemVibe(vibe);
-    engine3d?.setSystemVibe(vibe);
-    // Text width changes with values; keep the Rust clickable region in sync.
-    syncSysmonBounds();
-  },
-  onWarn: (text) => {
-    agentCompanion.handleEvent({
-      kind: 'bubble',
-      source: 'system-monitor',
-      text,
-      ttlMs: 6000,
-    });
-  },
-});
-// 初始就同步 body.has-sysmon，让气泡从第一帧起就给正上方监控条让位。
-systemMonitor.setEnabled(true);
-
-/* ---------------- Companion features: bond / ambient / proactive / typing ---------------- */
-/** Rolling buffer of recently typed characters for opt-in semantics. */
-let typingBuffer = '';
-
-/** Best-effort VK -> printable char. Chinese IME text never reaches here;
- *  only ASCII is mapped, which is enough for the small keyword set. */
-function vkToChar(vk: number): string {
-  if (vk >= 0x41 && vk <= 0x5a) return String.fromCharCode(vk + 32);
-  if (vk >= 0x30 && vk <= 0x39) return String.fromCharCode(vk);
-  if (vk === 0x20) return ' ';
-  return '';
-}
-
-const companion = new CompanionFeatures({
-  say: (text, ttlMs) => agentCompanion.handleEvent({ kind: 'bubble', source: 'companion', text, ttlMs }),
-  act: (action) => companionAct(action),
-  speciesId: () => engine.customSkin?.id ?? 'black',
-  isPrivate: () => privacyActive || gameActive,
-  isFocused: () => gameActive,
-  flags: (): CompanionFlags => ({
-    bond: settings.companionBond !== false,
-    ambient: settings.companionAmbient !== false,
-    proactive: settings.companionProactive === true,
-    typingSemantics: settings.companionTypingSemantics === true,
-  }),
-});
-
-/** Map a generic companion action onto both engines (cat demos vs non-cat moods).
- *  Non-cat moods only exist for care expressions; the generic happy/curious
- *  states reuse 'play'/'idle' so they stay inside the supported PetMood union. */
-function companionAct(action: CompanionAction): void {
-  const target = active3d && engine3d ? engine3d : engine;
-  const dur = 2600;
-  switch (action) {
-    case 'happy':
-      if (active3d && engine3d) engine3d.triggerHappyDemo?.(dur);
-      else engine.triggerHappyDemo?.(dur);
-      break;
-    case 'curious':
-      target.triggerCuriousDemo(dur);
-      break;
-    case 'sleep':
-      target.triggerSleepDemo();
-      break;
-    case 'wake':
-      if (active3d && engine3d) engine3d.triggerWakeDemo?.();
-      else engine.triggerWakeDemo?.();
-      break;
-    case 'angry':
-      target.triggerCrossDemo();
-      break;
-    case 'pat':
-      if (isIndependentSpecies(engine.customSkin)) {
-        engine.triggerCareMood('happy', 2.4);
-        engine3d?.triggerCareMood('happy', 2.4);
-      } else {
-        if (active3d && engine3d) engine3d.triggerHappyDemo?.(dur);
-        else engine.triggerHappyDemo?.(dur);
-      }
-      break;
-  }
-}
-
-/* ---------------- Pet care: feed / drink / play / bath ---------------- */
-const PET_CARE_MOODS: Record<PetCareAction, PetMood> = {
-  feed: 'eat',
-  drink: 'drink',
-  play: 'play',
-  bath: 'bath',
-};
-const isPetCareAction = (v: string): v is PetCareAction =>
-  v === 'feed' || v === 'drink' || v === 'play' || v === 'bath';
-let lastCareWarnAt = 0;
-let lastCareNeedKey = '';
-let careQuickbarOpen = false;
-let careQuickbarTimer: number | null = null;
-let careQuickbarLeaveTimer: number | null = null;
-let careQuickbarHover = false;
-let careQuickbarAnchorX: number | null = null;
-let careQuickbarAnchorY: number | null = null;
-/** While the monitor context menu is up, the whole transparent window must
- *  accept clicks; otherwise the Rust hit-test loop makes outside clicks
- *  click-through and the menu can only be dismissed with Escape. */
 let sysContextMenuOpen = false;
 
-/** Register the quick-bar rect with the Rust hit-test loop so the transparent
- *  window stays clickable over it (same mechanism as the tail picker). */
-function syncCareQuickbarBounds(): void {
-  if (!careQuickbarEl) return;
-  if (!careQuickbarOpen) {
-    void invoke('set_care_popover_bounds', { bounds: null }).catch(() => {});
-    return;
-  }
-  // Use layout offsets instead of getBoundingClientRect(): the open animation
-  // temporarily scales the bar, which would make the Rust hit-test region too
-  // small for the first ~180ms.
-  const left = careQuickbarEl.offsetLeft;
-  const top = careQuickbarEl.offsetTop;
-  const right = left + careQuickbarEl.offsetWidth;
-  const bottom = top + careQuickbarEl.offsetHeight;
-  const w = window.innerWidth || 1;
-  const h = window.innerHeight || 1;
-  // Pad enough for hover rings and the little pointer triangle.
-  const pad = careQuickbarEl.classList.contains('care-quickbar--micro') ? 5 : 8;
-  const clamp = (v: number): number => Math.max(0, Math.min(1, v));
-  const bounds = [
-    clamp((left - pad) / w), clamp((top - pad) / h),
-    clamp((right + pad) / w), clamp((bottom + pad) / h),
-  ];
-  void invoke('set_care_popover_bounds', { bounds }).catch(() => {});
-}
+const systemMonitor = new SystemMonitor(sysCapsuleEl, {
+  onMetrics: () => { syncSysmonBounds(); },
+  onWarn: (text) => { showUpdateToast(text, { kind: 'transient', autoHideMs: 6000 }); },
+});
+systemMonitor.setEnabled(true);
 
-/** Keep the transparent window clickable while the cursor is over the monitor
- *  text. The Rust hit-test loop otherwise treats the top strip as click-through. */
+/** Report the capsule's rect (normalized) to Rust so hover doesn't fall through. */
 function syncSysmonBounds(): void {
-  if (!sysCapsuleEl) return;
-  // Popup open: keep every click inside the pet window, so clicking anywhere
-  // outside the menu reaches the document-level dismiss handler below.
   if (sysContextMenuOpen) {
     void invoke('set_sysmon_bounds', { bounds: [0, 0, 1, 1] }).catch(() => {});
     return;
   }
-  if (sysCapsuleEl.classList.contains('hidden')) {
+  if (!sysCapsuleEl || sysCapsuleEl.hidden || sysCapsuleEl.classList.contains('hidden')) {
     void invoke('set_sysmon_bounds', { bounds: null }).catch(() => {});
     return;
   }
-  // getBoundingClientRect includes the `translateX(-50%)` transform; offsetLeft
-  // does not, which shifted the registered hit rect right by half the capsule
-  // width and left only the right half clickable.
-  const rect = sysCapsuleEl.getBoundingClientRect();
-  const w = window.innerWidth || 1;
-  const h = window.innerHeight || 1;
+  const r = sysCapsuleEl.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) {
+    void invoke('set_sysmon_bounds', { bounds: null }).catch(() => {});
+    return;
+  }
   const pad = 6;
-  const clamp = (v: number): number => Math.max(0, Math.min(1, v));
-  const bounds = [
-    clamp((rect.left - pad) / w), clamp((rect.top - pad) / h),
-    clamp((rect.right + pad) / w), clamp((rect.bottom + pad) / h),
-  ];
-  void invoke('set_sysmon_bounds', { bounds }).catch(() => {});
-}
-
-/** Highlight the neediest action so the user knows which button to tap. */
-function renderCareQuickbar(state: PetCareState): void {
-  const top = petCareNeeds(state)[0] ?? null;
-  careQuickbarEl?.querySelectorAll<HTMLButtonElement>('[data-care-action]').forEach((btn) => {
-    btn.classList.toggle('is-recommended', Boolean(top) && btn.dataset.careAction === top?.action);
-  });
+  void invoke('set_sysmon_bounds', {
+    bounds: [
+      Math.max(0, (r.left - pad) / window.innerWidth),
+      Math.max(0, (r.top - pad) / window.innerHeight),
+      Math.min(1, (r.right + pad) / window.innerWidth),
+      Math.min(1, (r.bottom + pad) / window.innerHeight),
+    ],
+  }).catch(() => {});
 }
 
 /** Right-click menu on the floating monitor: style presets + manager window. */
@@ -507,8 +290,9 @@ function syncSysContextMenuUI(): void {
   if (!sysContextMenuEl) return;
   const current = settings.systemStyle || 'classic';
   sysContextMenuEl.querySelectorAll<HTMLButtonElement>('[data-sys-style]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.sysStyle === current);
-    btn.setAttribute('aria-checked', String(btn.dataset.sysStyle === current));
+    const active = btn.dataset.sysStyle === current;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-checked', String(active));
   });
 }
 
@@ -522,7 +306,6 @@ function closeSysContextMenu(): void {
 
 function openSysContextMenu(clientX: number, clientY: number): void {
   if (!sysContextMenuEl || !sysCapsuleEl || sysCapsuleEl.classList.contains('hidden')) return;
-  closeCareQuickbar();
   syncSysContextMenuUI();
   sysContextMenuOpen = true;
   sysContextMenuEl.classList.remove('hidden');
@@ -535,129 +318,9 @@ function openSysContextMenu(clientX: number, clientY: number): void {
   sysContextMenuEl.style.top = `${Math.round(y)}px`;
 }
 
-/** Adapt the quick bar to tiny pet windows before measuring/positioning it. */
-function updateCareQuickbarLayout(): void {
-  if (!careQuickbarEl) return;
-  const vw = window.innerWidth || 1;
-  const vh = window.innerHeight || 1;
-  // 20%-30% scales can produce a 100x100 logical window. A single row cannot
-  // fit there, so fall back to a 2x2 icon grid; 40%-60% uses a tighter row.
-  const micro = vw < 210 || vh < 110;
-  careQuickbarEl.classList.toggle('care-quickbar--micro', micro);
-  careQuickbarEl.classList.toggle('care-quickbar--compact', !micro && (vw < 270 || vh < 120));
-}
-
-/** Position the four buttons without letting them leave the tiny pet window. */
-function placeCareQuickbar(clientX?: number, clientY?: number): void {
-  if (!careQuickbarEl) return;
-  updateCareQuickbarLayout();
-  const vw = window.innerWidth || 1;
-  const vh = window.innerHeight || 1;
-  const w = careQuickbarEl.offsetWidth || 100;
-  const h = careQuickbarEl.offsetHeight || 54;
-  const margin = 5;
-  const cx = Math.max(0, Math.min(vw, clientX ?? vw / 2));
-  const cy = Math.max(0, Math.min(vh, clientY ?? vh * 0.55));
-  const maxLeft = Math.max(margin, vw - w - margin);
-  const maxTop = Math.max(margin, vh - h - margin);
-  const left = Math.max(margin, Math.min(maxLeft, cx - w / 2));
-  // In micro mode the bar itself is compact enough to dock at the top, which
-  // keeps it fully visible instead of clamping it over the tiny cat's face.
-  const top = careQuickbarEl.classList.contains('care-quickbar--micro')
-    ? margin
-    : Math.max(margin, Math.min(maxTop, cy - h - 20));
-  careQuickbarEl.style.left = `${Math.round(left)}px`;
-  careQuickbarEl.style.top = `${Math.round(top)}px`;
-}
-
-/** Cancel a pending "mouse left the pet" hide. */
-function cancelCareQuickbarLeave(): void {
-  if (careQuickbarLeaveTimer !== null) {
-    window.clearTimeout(careQuickbarLeaveTimer);
-    careQuickbarLeaveTimer = null;
-  }
-}
-
-/** Hide the bar shortly after the cursor leaves both the pet and the bar.
- *  The short grace period covers the gap between the pet and the floating bar. */
-function scheduleCareQuickbarLeave(): void {
-  if (!careQuickbarOpen || careQuickbarHover) return;
-  if (careQuickbarLeaveTimer !== null) return;
-  careQuickbarLeaveTimer = window.setTimeout(() => {
-    careQuickbarLeaveTimer = null;
-    if (!careQuickbarHover) closeCareQuickbar();
-  }, 480);
-}
-
-function scheduleCareQuickbarAutoHide(): void {
-  if (careQuickbarTimer !== null) window.clearTimeout(careQuickbarTimer);
-  // Stay available long enough to tap, then get out of the way so it never
-  // covers the pet permanently. Tapping the pet again brings it straight back.
-  careQuickbarTimer = window.setTimeout(() => closeCareQuickbar(), 9000);
-}
-
-function openCareQuickbar(clientX?: number, clientY?: number): void {
-  if (!careQuickbarEl || settings.clickThroughLocked) return;
-  cancelCareQuickbarLeave();
-  careQuickbarAnchorX = typeof clientX === 'number' && Number.isFinite(clientX) ? clientX : null;
-  careQuickbarAnchorY = typeof clientY === 'number' && Number.isFinite(clientY) ? clientY : null;
-  careQuickbarOpen = true;
-  careQuickbarEl.classList.remove('hidden');
-  placeCareQuickbar(careQuickbarAnchorX ?? undefined, careQuickbarAnchorY ?? undefined);
-  renderCareQuickbar(getPetCareState());
-  syncCareQuickbarBounds();
-  requestAnimationFrame(() => syncWin7OverlayFn?.(false));
-  scheduleCareQuickbarAutoHide();
-}
-
-function closeCareQuickbar(): void {
-  cancelCareQuickbarLeave();
-  if (!careQuickbarOpen) return;
-  careQuickbarOpen = false;
-  careQuickbarHover = false;
-  careQuickbarAnchorX = null;
-  careQuickbarAnchorY = null;
-  if (careQuickbarTimer !== null) {
-    window.clearTimeout(careQuickbarTimer);
-    careQuickbarTimer = null;
-  }
-  careQuickbarEl?.classList.add('hidden');
-  syncCareQuickbarBounds();
-  requestAnimationFrame(() => syncWin7OverlayFn?.(false));
-}
-
-// 提醒气泡的关闭按钮
-document.getElementById('ra-close')?.addEventListener('click', (e) => {
-  e.stopPropagation();
-  hideReminderAlert();
-});
-
-// Hovering the bar itself must not close it - the cursor has to leave the
-// animal to reach the buttons, so treat both surfaces as one hover region.
-careQuickbarEl?.addEventListener('mouseenter', () => {
-  careQuickbarHover = true;
-  cancelCareQuickbarLeave();
-  scheduleCareQuickbarAutoHide();
-});
-careQuickbarEl?.addEventListener('mouseleave', () => {
-  careQuickbarHover = false;
-  scheduleCareQuickbarLeave();
-  scheduleCareQuickbarAutoHide();
-});
-careQuickbarEl?.addEventListener('mousedown', (e) => e.stopPropagation());
-careQuickbarEl?.addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-care-action]');
-  if (!btn) return;
-  e.stopPropagation();
-  const action = btn.dataset.careAction ?? '';
-  if (isPetCareAction(action)) {
-    performPetCareAction(action);
-  }
-  // keep the bar open after a tap so users can chain actions, but restart the timer
-  scheduleCareQuickbarAutoHide();
-});
-// Right-click on the monitor text (pointer-events:none on the capsule) is
-// detected by geometry in the capture phase, before the canvas context handler.
+// Right-click on the monitor text is detected by geometry in the capture
+// phase, before the canvas context handler, because the pet window is
+// click-through by default.
 window.addEventListener(
   'contextmenu',
   (e) => {
@@ -672,7 +335,7 @@ window.addEventListener(
   },
   true,
 );
-// The capsule now accepts pointer events so WebView2 always dispatches
+// The capsule accepts pointer events so WebView2 always dispatches
 // `contextmenu` on it. Forward plain left presses to the canvas underneath so
 // cat tap / drag / jump gestures still work exactly as before.
 sysCapsuleEl?.addEventListener('contextmenu', (e) => {
@@ -709,20 +372,24 @@ document.getElementById('sys-ctx-close')?.addEventListener('click', (e) => {
   e.stopPropagation();
   closeSysContextMenu();
 });
-document.addEventListener('mousedown', (e) => {
-  if (!sysContextMenuOpen) return;
-  if ((e.target as HTMLElement)?.closest?.('#sys-context-menu')) return;
-  // A click on the transparent area, the cat canvas or anywhere else in the
-  // pet window dismisses the popup. Capture + stopPropagation keep the same
-  // click from starting a cat drag / tap gesture.
-  e.stopPropagation();
-  closeSysContextMenu();
-}, true);
+document.addEventListener(
+  'mousedown',
+  (e) => {
+    if (!sysContextMenuOpen) return;
+    if ((e.target as HTMLElement)?.closest?.('#sys-context-menu')) return;
+    // A click on the transparent area, the cat canvas or anywhere else in
+    // the pet window dismisses the popup. Capture + stopPropagation keep the
+    // same click from starting a cat drag / tap gesture.
+    e.stopPropagation();
+    closeSysContextMenu();
+  },
+  true,
+);
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeSysContextMenu();
 });
-// A click outside the small pet window (on the desktop / another app) never
-// reaches the WebView, so treat focus loss as "clicked elsewhere" too.
+// A click outside the small pet window (desktop / another app) never reaches
+// the WebView, so treat focus loss as "clicked elsewhere" too.
 window.addEventListener('blur', () => closeSysContextMenu());
 void getCurrentWindow()
   .listen('tauri://blur', () => closeSysContextMenu())
@@ -739,7 +406,12 @@ sysContextMenuEl?.addEventListener('click', (e) => {
     agentCompanion.handleEvent({
       kind: 'bubble',
       source: 'system-monitor',
-      text: style === 'classic' ? '切回经典双行啦～' : style === 'compact' ? '紧凑模式，省地方～' : '只看网速，清爽～',
+      text:
+        style === 'classic'
+          ? '切回经典双行啦～'
+          : style === 'compact'
+            ? '紧凑模式，省地方～'
+            : '只看网速，清爽～',
       ttlMs: 1600,
     });
     return;
@@ -749,152 +421,647 @@ sysContextMenuEl?.addEventListener('click', (e) => {
   }
 });
 
-// The entrance animation scales the bar; re-sync the clickable rect once it settles.
-careQuickbarEl?.addEventListener('animationend', (e) => {
-  if (e.target !== careQuickbarEl || !careQuickbarOpen) return;
-  syncCareQuickbarBounds();
-  requestAnimationFrame(() => syncWin7OverlayFn?.(false));
-});
+let canvas3dMouseDownListener: ((e: MouseEvent) => void) | null = null;
+let canvas3dMouseMoveListener: ((e: MouseEvent) => void) | null = null;
+let canvas3dMouseLeaveListener: (() => void) | null = null;
+let canvas3dContextMenuListener: ((e: MouseEvent) => void) | null = null;
+let canvas3dDblClickListener: (() => void) | null = null;
+let canvas3dDirty = false;
+let settingsPatchSeq = 0;
+let menuEl: HTMLDivElement | null = null;
+let breedPillsEl: HTMLDivElement | null = null;
+let scaleSliderEl: HTMLInputElement | null = null;
+let scaleValueEl: HTMLButtonElement | null = null;
+let opacitySliderEl: HTMLInputElement | null = null;
+let opacityValueEl: HTMLButtonElement | null = null;
+let volumeSliderEl: HTMLInputElement | null = null;
+let volumeValueEl: HTMLButtonElement | null = null;
+let btnVolumeMuteEl: HTMLButtonElement | null = null;
+const updateToastEl = document.getElementById('update-toast') as HTMLDivElement;
+const updateToastTextEl = document.getElementById('update-toast-text') as HTMLSpanElement;
+const btnToastInstallEl = document.getElementById('btn-toast-install') as HTMLButtonElement;
+const btnToastUnlockEl = document.getElementById('btn-toast-unlock') as HTMLButtonElement;
+const btnToastAdminEl = document.getElementById('btn-toast-admin') as HTMLButtonElement | null;
+const btnToastOpenEl = document.getElementById('btn-toast-open') as HTMLButtonElement;
+const btnToastCloseEl = document.getElementById('btn-toast-close') as HTMLButtonElement;
+const tailPickerBarEl = document.getElementById('tail-picker-bar') as HTMLDivElement;
+const tailPickerTitleEl = document.getElementById('tail-picker-title') as HTMLSpanElement;
+const tailPresetButtons = tailPickerBarEl.querySelectorAll<HTMLButtonElement>('.tail-picker-presets [data-tailpreset]');
+const btnTailDoneEl = document.getElementById('btn-tail-done') as HTMLButtonElement;
+const btnTailCancelEl = document.getElementById('btn-tail-cancel') as HTMLButtonElement;
+let tailModeBadgeEl: HTMLSpanElement | null = null;
+let tailKeysCountEl: HTMLSpanElement | null = null;
+let nameTagSwitch: HTMLInputElement | null = null;
+let nameTagRowEl: HTMLDivElement | null = null;
+let nameTagInputEl: HTMLInputElement | null = null;
+let nameTagClearBtnEl: HTMLButtonElement | null = null;
+let nameTagMatRowEl: HTMLDivElement | null = null;
+let inlineMenuListenersBound = false;
+let bindInlineMenuSliderListeners: (() => void) | null = null;
+let bindInlineMenuActionListeners: (() => void) | null = null;
+let inlineMenuMountPromise: Promise<HTMLDivElement | null> | null = null;
 
-function updatePetCareUI(state: PetCareState): void {
-  const setBar = (id: string, val: number, invert = false): void => {
-    const el = document.getElementById('pc-' + id);
-    if (!el) return;
-    const v = invert ? 100 - val : val;
-    el.style.width = Math.max(3, v).toFixed(0) + '%';
-    el.classList.toggle('pc-bad', v <= 22);
-    el.classList.toggle('pc-warn', v > 22 && v <= 45);
-  };
-  setBar('hunger', state.hunger, true);
-  setBar('thirst', state.thirst, true);
-  setBar('mood', state.mood);
-  setBar('energy', state.energy);
-  setBar('clean', state.clean);
-  const hint = document.getElementById('pet-care-hint');
-  if (hint) hint.textContent = petCareWarning(state) ? '需要照顾！' : '状态良好';
+async function ensureInlineContextMenuMounted(): Promise<HTMLDivElement | null> {
+  if (menuEl) return menuEl;
+  if (inlineMenuMountPromise) return inlineMenuMountPromise;
+  inlineMenuMountPromise = (async () => {
+    const tpl = document.getElementById('context-menu-tpl') as HTMLTemplateElement | null;
+    if (!tpl) return null;
+    await import('./style.css');
+    document.body.appendChild(tpl.content.cloneNode(true));
+    menuEl = document.getElementById('context-menu') as HTMLDivElement | null;
+    breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement | null;
+    scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement | null;
+    scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement | null;
+    opacitySliderEl = document.getElementById('opacity-slider') as HTMLInputElement | null;
+    opacityValueEl = document.getElementById('opacity-value') as HTMLButtonElement | null;
+    volumeSliderEl = document.getElementById('volume-slider') as HTMLInputElement | null;
+    volumeValueEl = document.getElementById('volume-value') as HTMLButtonElement | null;
+    btnVolumeMuteEl = document.getElementById('btn-volume-mute') as HTMLButtonElement | null;
+    tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement | null;
+    tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement | null;
+    nameTagSwitch = document.querySelector<HTMLInputElement>('#nametag-enabled');
+    nameTagRowEl = document.getElementById('nametag-row') as HTMLDivElement | null;
+    nameTagInputEl = document.getElementById('nametag-input') as HTMLInputElement | null;
+    nameTagClearBtnEl = document.getElementById('nametag-clear-btn') as HTMLButtonElement | null;
+    nameTagMatRowEl = document.getElementById('nametag-mat-row') as HTMLDivElement | null;
+    if (!isWindowsPlatform()) {
+      const shortcutBtn = document.getElementById('btn-desktop-shortcut');
+      if (shortcutBtn) shortcutBtn.style.display = 'none';
+    }
+    if (menuEl && !inlineMenuListenersBound) {
+      inlineMenuListenersBound = true;
+      bindInlineMenuSliderListeners?.();
+      bindInlineMenuActionListeners?.();
+    }
+    syncMenuUI();
+    return menuEl;
+  })();
+  return inlineMenuMountPromise;
+}
+let nameTagComposing = false;
+let nameTagDebounceTimer: number | null = null;
+let lastSyncedTagBreed = '';
+const petStageEl = document.getElementById('pet-stage') as HTMLDivElement | null;
+const agentBubbleEl = document.getElementById('agent-bubble') as HTMLDivElement | null;
+const treatHudPillEl = document.getElementById('treat-hud-pill') as HTMLDivElement | null;
+const treatHudDotEl = document.getElementById('treat-hud-dot') as HTMLSpanElement | null;
+const treatHudTextEl = document.getElementById('treat-hud-text') as HTMLSpanElement | null;
+const treatHudBarFillEl = document.getElementById('treat-hud-bar-fill') as HTMLSpanElement | null;
+// Lazy-loaded 2D Canvas engine (NEVER imported or instantiated in default 3D mode -> saves JS parse/bytecode + 2D canvas surface!)
+let engine: KuroCatEngine | null = null;
+let loading2dPromise: Promise<KuroCatEngine | null> | null = null;
+let dispose2dTimer: number | null = null;
+const IDLE_2D_DISPOSE_MS = 12000;
+let currentPeekEdge: PeekEdge = 'none';
+let currentPeekPreviewEdge: PeekEdge = 'none';
+let win7AfterRenderHook: (() => void) | null = null;
+const isTauriRuntime = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const stageHost: HandoverStageHost | undefined =
+  isTauriRuntime && isWindowsPlatform()
+    ? {
+        begin: async (stageId) => {
+          const g = await invoke<HandoverStageGeometry>('begin_handover_stage', { stageId });
+          if (g && Number.isFinite(g.baseWidth) && g.baseWidth > 0) {
+            document.documentElement.style.setProperty('--pet-stage-w', `${g.baseWidth}px`);
+          }
+          return g;
+        },
+        end: async (stageId) => {
+          try {
+            await invoke('end_handover_stage', { stageId });
+          } finally {
+            document.documentElement.style.removeProperty('--pet-stage-w');
+          }
+        },
+      }
+    : undefined;
+let appliedCatId: string | null = null;
+let appliedCatSkin: CatSkinConfig | null = null;
+
+function setAllPeekEdge(edge: PeekEdge): void {
+  currentPeekEdge = edge;
+  engine?.setPeekEdge(edge);
+  engine3d?.setPeekEdge(edge);
 }
 
-function performPetCareAction(action: PetCareAction): void {
-  const res = applyPetCareAction(action);
-  if (res.effective) companion.recordInteraction(action);
-  updatePetCareUI(res.state);
-  // 猫和非猫都触发同一套照顾情绪：非猫由物种绘制器表达，
-  // 猫由引擎层的碗 / 水场景表达，四个动作都有可见反馈。
-  const mood = PET_CARE_MOODS[action];
-  const duration = res.effective ? 2.2 : 1.0;
-  engine.triggerCareMood(mood, duration);
-  engine3d?.triggerCareMood(mood, duration);
-  // 每个物种有自己的叫声和吃相动作；声音只在设置开启时响。
-  if (settings.soundEnabled !== false && res.effective) {
-    const species = engine.customSkin?.species ?? 'cat';
-    catAudio.playCreatureVoice(species, action);
+function setAllPeekPreview(edge: PeekEdge): void {
+  currentPeekPreviewEdge = edge;
+  engine?.setPeekPreview(edge);
+  engine3d?.setPeekPreview(edge);
+}
+
+let lastPetSyncAt = 0;
+let lastDragVelSyncAt = 0;
+function syncPetInteractionToLive(ev: PetInteractionEvent): void {
+  const now = performance.now();
+  if (ev.kind === 'pet') {
+    if (now - lastPetSyncAt < 140) return;
+    lastPetSyncAt = now;
+  } else if (ev.kind === 'drag' && (typeof ev.vx === 'number' || typeof ev.vy === 'number')) {
+    if (now - lastDragVelSyncAt < 45) return;
+    lastDragVelSyncAt = now;
   }
-  agentCompanion.handleEvent({
-    kind: res.effective ? 'action' : 'bubble',
-    action: 'happy',
-    source: 'pet-care',
-    text: res.feedback,
-    ttlMs: 3200,
+  void invoke('broadcast_pet_interaction', { payload: ev, excludeMain: true }).catch(() => {});
+}
+
+let treatModeActive = false;
+let treatActiveFlavor: TreatFlavor = 'tuna';
+let treatPointerDown = false;
+let lastTreatClientX = 0;
+let lastTreatClientY = 0;
+let lastTreatDomMoveAt = 0;
+let lastTreatFedCount2d = 0;
+let lastTreatFedCount3d = 0;
+let suppressTreatEndSync = false;
+
+function normalizeTreatFlavor(raw: string | undefined): TreatFlavor {
+  if (raw === 'chicken' || raw === 'salmon' || raw === 'bonito') return raw;
+  return 'tuna';
+}
+
+function getActiveTreatEngine(): KuroCatEngine | KuroCatEngine3D | null {
+  return active3d && engine3d ? engine3d : engine;
+}
+
+function renderTreatHud(st: TreatStatusSnapshot): void {
+  if (!treatHudPillEl) return;
+  if (!st.active) {
+    if (!treatHudPillEl.classList.contains('hidden')) {
+      treatHudPillEl.classList.add('hidden');
+      syncWin7OverlayFn?.(false);
+    }
+    return;
+  }
+
+  const spec = TREAT_FLAVORS[st.flavor] ?? TREAT_FLAVORS.tuna;
+  const pct = Math.round(Math.max(0, Math.min(1, st.amount)) * 100);
+  if (treatHudDotEl) {
+    treatHudDotEl.style.background = spec.tubePrimary;
+  }
+  if (treatHudBarFillEl) {
+    treatHudBarFillEl.style.width = `${pct}%`;
+    treatHudBarFillEl.style.background = `linear-gradient(90deg, ${spec.tubePrimary}, ${spec.pureeColor})`;
+  }
+  if (treatHudTextEl) {
+    const compact = window.innerWidth < 250;
+    if (st.phase === 'licking') {
+      treatHudTextEl.textContent = compact ? `😋 ${pct}%` : t('toast.treat_hint_licking', { pct });
+    } else if (st.phase === 'impatient') {
+      treatHudTextEl.textContent = compact ? '💢' : t('toast.treat_hint_impatient');
+    } else if (st.phase === 'afterglow') {
+      treatHudTextEl.textContent = compact ? '✨ 💛' : t('toast.treat_hint_afterglow');
+    } else {
+      treatHudTextEl.textContent = compact ? `${spec.icon} ${pct}%` : t('toast.treat_hint_track');
+    }
+  }
+  treatHudPillEl.dataset.phase = st.phase;
+  const wasHidden = treatHudPillEl.classList.contains('hidden');
+  treatHudPillEl.classList.remove('hidden');
+  if (wasHidden) {
+    requestAnimationFrame(() => syncWin7OverlayFn?.(false));
+  }
+}
+
+function cleanupTreatModeDesktop(stopEngines: boolean): void {
+  const wasActive = treatModeActive;
+  treatModeActive = false;
+  treatPointerDown = false;
+  canvas.classList.remove('treat-mode');
+  canvas3d.classList.remove('treat-mode');
+  if (stopEngines) {
+    suppressTreatEndSync = true;
+    engine?.stopTreatMode();
+    engine3d?.stopTreatMode();
+    suppressTreatEndSync = false;
+  }
+  if (treatHudPillEl && !treatHudPillEl.classList.contains('hidden')) {
+    treatHudPillEl.classList.add('hidden');
+  }
+  if (wasActive || stopEngines) {
+    void invoke('set_treat_active', { active: false }).catch(() => {});
+  }
+  syncWin7OverlayFn?.(false);
+}
+
+function handleTreatEngineUpdate(source: '2d' | '3d', st: TreatStatusSnapshot): void {
+  if (source === '2d' && st.fedCount > lastTreatFedCount2d) {
+    lastTreatFedCount2d = st.fedCount;
+    void invoke('record_treat_fed', { flavor: st.flavor }).catch(() => {});
+  } else if (source === '3d' && st.fedCount > lastTreatFedCount3d) {
+    lastTreatFedCount3d = st.fedCount;
+    void invoke('record_treat_fed', { flavor: st.flavor }).catch(() => {});
+  }
+
+  const activeSource: '2d' | '3d' = active3d && engine3d ? '3d' : '2d';
+  if (source !== activeSource) return;
+
+  treatActiveFlavor = st.flavor;
+  if (!st.active) {
+    if (suppressTreatEndSync) return;
+    if (treatModeActive) {
+      cleanupTreatModeDesktop(false);
+    } else {
+      renderTreatHud(st);
+    }
+    return;
+  }
+  renderTreatHud(st);
+}
+
+function startTreatModeDesktop(flavor?: string): void {
+  if (privacyActive || isSpecial2DBreed(settings.catBreed)) {
+    void invoke('set_treat_active', { active: false }).catch(() => {});
+    return;
+  }
+  closeContextMenu();
+  if (tailPickerOpen) closeTailPicker();
+  if (currentPeekEdge !== 'none' || (engine?.getPeekEdge() ?? 'none') !== 'none' || (engine3d?.getPeekEdge() ?? 'none') !== 'none') {
+    setAllPeekEdge('none');
+    scheduleAgentBubbleLayout();
+    void invoke('set_peek_edge', { edge: 'none' }).catch(() => {});
+  }
+
+  const resolved = normalizeTreatFlavor(flavor ?? settings.treatFlavor);
+  treatActiveFlavor = resolved;
+  treatModeActive = true;
+  treatPointerDown = false;
+  lastTreatDomMoveAt = 0;
+  canvas.classList.add('treat-mode');
+  canvas3d.classList.add('treat-mode');
+  void invoke('set_treat_active', { active: true }).catch(() => {});
+
+  suppressTreatEndSync = true;
+  if (active3d && engine3d) {
+    engine?.stopTreatMode();
+    engine3d.startTreatMode(resolved);
+  } else {
+    engine3d?.stopTreatMode();
+    engine?.startTreatMode(resolved);
+  }
+  suppressTreatEndSync = false;
+  const activeTreatEngine = getActiveTreatEngine();
+  if (activeTreatEngine) {
+    renderTreatHud(activeTreatEngine.getTreatStatus());
+  }
+}
+
+// Lazy-loaded Three.js 3D engine (NEVER imported when user stays in 2D mode -> +0 MB overhead!)
+let engine3d: KuroCatEngine3D | null = null;
+let loading3dPromise: Promise<void> | null = null;
+let dispose3dTimer: number | null = null;
+const IDLE_3D_DISPOSE_MS = 8000;
+let webgl3dUnavailable = false;
+let isWin7Ulw = false;
+let lastPadPoints: readonly PadPoint[] = [];
+let padUnavailable = false;
+let active3d = false;
+let privacyActive = false;
+let gameActive = false;
+let gpuEcoActive = false;
+let tabletActive = false;
+let gamepadActive = false;
+
+const MIN_BUBBLE_STAGE_W_LOG = 280;
+
+type BubbleHeadroomInsets = {
+  top: number;
+  left: number;
+  right: number;
+  epoch?: number;
+  stale?: boolean;
+};
+type BubbleHeadroomRequest = { top: number; horiz: number };
+
+let appliedBubbleHeadroomLog = 0;
+let appliedBubbleLeftLog = 0;
+let appliedBubbleRightLog = 0;
+let bubbleHeadroomEpoch = 0;
+let lastBubbleReqTop = 0;
+let lastBubbleReqHoriz = 0;
+let bubbleHeadroomInFlight = false;
+let bubbleHeadroomQueuedReq: BubbleHeadroomRequest | null = null;
+let bubbleHeadroomShrinkTimer: number | null = null;
+let bubbleLayoutRafId: number | null = null;
+
+function clearTransientStageLocks(): void {
+  document.documentElement.style.removeProperty('--pet-stage-h');
+  document.documentElement.style.removeProperty('--bubble-stage-w');
+}
+
+function resetBubbleHeadroomCss(nextEpoch?: number): void {
+  if (typeof nextEpoch === 'number' && Number.isFinite(nextEpoch) && nextEpoch > bubbleHeadroomEpoch) {
+    bubbleHeadroomEpoch = nextEpoch;
+  } else {
+    bubbleHeadroomEpoch += 1;
+  }
+  appliedBubbleHeadroomLog = 0;
+  appliedBubbleLeftLog = 0;
+  appliedBubbleRightLog = 0;
+  lastBubbleReqTop = 0;
+  lastBubbleReqHoriz = 0;
+  bubbleHeadroomQueuedReq = null;
+  if (bubbleHeadroomShrinkTimer !== null) {
+    window.clearTimeout(bubbleHeadroomShrinkTimer);
+    bubbleHeadroomShrinkTimer = null;
+  }
+  document.documentElement.style.setProperty('--bubble-headroom', '0px');
+  document.documentElement.style.removeProperty('--bubble-pad-left');
+  document.documentElement.style.removeProperty('--bubble-pad-right');
+  clearTransientStageLocks();
+}
+
+function getPetStageHeight(): number {
+  const insetDerived = Math.max(1, Math.round(window.innerHeight - appliedBubbleHeadroomLog));
+  const raw = petStageEl?.clientHeight ? Math.min(petStageEl.clientHeight, window.innerHeight) : insetDerived;
+  return Math.max(1, raw);
+}
+
+function getPetStageWidth(): number {
+  const insetDerived = Math.max(
+    1,
+    Math.round(window.innerWidth - appliedBubbleLeftLog - appliedBubbleRightLog),
+  );
+  const raw = petStageEl?.clientWidth ? Math.min(petStageEl.clientWidth, window.innerWidth) : insetDerived;
+  return Math.max(1, raw);
+}
+
+function applyAgentBubbleStackPosition(): {
+  neededHeadroomLog: number;
+  neededHorizLog: number;
+  visible: boolean;
+} {
+  if (!agentBubbleEl) return { neededHeadroomLog: 0, neededHorizLog: 0, visible: false };
+  const peek = currentPeekEdge;
+  agentBubbleEl.dataset.peek = peek;
+
+  const stageH = getPetStageHeight();
+  const stageW = getPetStageWidth();
+  const anchor = computeAgentBubbleAnchor({
+    stageHeight: stageH,
+    peekEdge: peek,
+    is3D: Boolean(active3d && engine3d),
+    keyboardLayout: settings.keyboardLayout,
+    headphonesOn: shouldWearHeadphonesNow(),
+    catBreed: settings.catBreed,
   });
-  void emit('kuro-pet-care-state', res.state).catch(() => {});
-  renderCareQuickbar(res.state);
-  // A newly appeared need may speak up right away after the user finishes this action.
-  lastCareWarnAt = 0;
-  lastCareNeedKey = '';
+
+  const visible =
+    !agentBubbleEl.classList.contains('hidden') && agentCompanion.getActiveSessionCount() > 0;
+  const stackH = visible ? agentBubbleEl.offsetHeight : 0;
+  const topMargin = 6;
+  const neededHeadroomLog = visible
+    ? Math.max(0, Math.ceil(stackH - anchor.builtInHeadroomPx))
+    : 0;
+  const handoverActive = Boolean(document.documentElement.style.getPropertyValue('--pet-stage-w'));
+  const neededHorizLog =
+    visible && !handoverActive
+      ? Math.max(0, Math.ceil(MIN_BUBBLE_STAGE_W_LOG - stageW))
+      : 0;
+
+  // Clamp bottom against the actual window height so even when parked at the top bezel of the
+  // monitor (where native headroom expansion clamps to work_area.top), the top pill never clips.
+  const effectiveWinH = Math.max(stageH, window.innerHeight, stageH + appliedBubbleHeadroomLog);
+  const maxSafeBottom = Math.max(0, Math.floor(effectiveWinH - stackH - topMargin));
+  const finalBottom = visible
+    ? Math.min(anchor.desiredBottomPx, maxSafeBottom)
+    : anchor.desiredBottomPx;
+  agentBubbleEl.style.setProperty('--agent-bubble-bottom', `${finalBottom}px`);
+
+  return { neededHeadroomLog, neededHorizLog, visible };
 }
 
-/* ---------------- 提醒到点的大字气泡 ---------------- */
-let reminderHideTimer: number | null = null;
-
-function showReminderAlert(text: string, time: string): void {
-  const el = document.getElementById('reminder-alert');
-  const textEl = document.getElementById('ra-text');
-  const timeEl = document.getElementById('ra-time');
-  if (!el || !textEl || !timeEl) return;
-
-  textEl.textContent = text;
-  timeEl.textContent = time || '';
-  timeEl.style.display = time ? '' : 'none';
-
-  el.classList.remove('hidden', 'is-out');
-  // 重放进入动画
-  el.style.animation = 'none';
-  void el.offsetWidth;
-  el.style.animation = '';
-
-  // 到点叫一声（走当前物种的叫声）
-  if (settings.soundEnabled !== false) {
-    const species = engine.customSkin?.species ?? 'cat';
-    catAudio.playCreatureVoice(species, 'play');
+function flushBubbleHeadroomRequest(req: BubbleHeadroomRequest): void {
+  if (!isTauriRuntime) return;
+  const targetTop = Math.max(0, Math.round(req.top));
+  const targetHoriz = Math.max(0, Math.round(req.horiz));
+  const curTop = Math.round(appliedBubbleHeadroomLog);
+  const curHoriz = Math.round(appliedBubbleLeftLog + appliedBubbleRightLog);
+  if (
+    !bubbleHeadroomInFlight &&
+    ((targetTop === curTop && targetHoriz === curHoriz) ||
+      (targetTop === lastBubbleReqTop && targetHoriz === lastBubbleReqHoriz))
+  ) {
+    return;
+  }
+  if (bubbleHeadroomInFlight) {
+    bubbleHeadroomQueuedReq = { top: targetTop, horiz: targetHoriz };
+    return;
   }
 
-  // 让桌宠做个"被惊醒"的动作，读起来像它来叫你
-  if (isIndependentSpecies(engine.customSkin)) {
-    engine.triggerCareMood('happy', 2.4);
-    engine3d?.triggerCareMood('happy', 2.4);
+  // Temporarily lock `#pet-stage` dimensions ONLY for the in-flight frame while native expansion
+  // or collapse runs, then release immediately once resolved so `.pet-stage` stays driven by
+  // reactive `calc(100vw - left - right)` / `calc(100vh - top)` and never flickers (#177).
+  if (targetTop > 0 && appliedBubbleHeadroomLog <= 0) {
+    const baseStageH = Math.max(1, Math.round(window.innerHeight));
+    document.documentElement.style.setProperty('--pet-stage-h', `${baseStageH}px`);
+  } else if (targetTop === 0 && appliedBubbleHeadroomLog > 0) {
+    const baseStageH = Math.max(1, Math.round(getPetStageHeight()));
+    document.documentElement.style.setProperty('--pet-stage-h', `${baseStageH}px`);
+  }
+  const hasHorizApplied = appliedBubbleLeftLog > 0 || appliedBubbleRightLog > 0;
+  if (targetHoriz > 0 && !hasHorizApplied) {
+    const baseStageW = Math.max(1, Math.round(window.innerWidth));
+    document.documentElement.style.setProperty('--bubble-stage-w', `${baseStageW}px`);
+    document.documentElement.style.setProperty(
+      '--bubble-pad-left',
+      `calc((100vw - ${baseStageW}px) * 0.5)`,
+    );
+  } else if (targetHoriz === 0 && hasHorizApplied) {
+    const baseStageW = Math.max(1, Math.round(getPetStageWidth()));
+    document.documentElement.style.setProperty('--bubble-stage-w', `${baseStageW}px`);
+    if (appliedBubbleLeftLog <= 0.5) {
+      document.documentElement.style.setProperty('--bubble-pad-left', '0px');
+    } else if (appliedBubbleRightLog <= 0.5) {
+      document.documentElement.style.setProperty(
+        '--bubble-pad-left',
+        `calc(100vw - ${baseStageW}px)`,
+      );
+    } else {
+      document.documentElement.style.setProperty(
+        '--bubble-pad-left',
+        `calc((100vw - ${baseStageW}px) * 0.5)`,
+      );
+    }
   }
 
-  if (reminderHideTimer !== null) window.clearTimeout(reminderHideTimer);
-  reminderHideTimer = window.setTimeout(() => hideReminderAlert(), 12_000);
-}
+  const reqEpoch = bubbleHeadroomEpoch;
+  lastBubbleReqTop = targetTop;
+  lastBubbleReqHoriz = targetHoriz;
+  bubbleHeadroomInFlight = true;
+  void invoke<BubbleHeadroomInsets | number>('set_agent_bubble_headroom', {
+    requestedLog: targetTop,
+    requestedHorizLog: targetHoriz,
+    expectedEpoch: reqEpoch,
+  })
+    .then((raw) => {
+      if (reqEpoch !== bubbleHeadroomEpoch) {
+        clearTransientStageLocks();
+        return;
+      }
+      if (typeof raw !== 'number' && raw?.stale) {
+        if (typeof raw.epoch === 'number' && raw.epoch > bubbleHeadroomEpoch) {
+          bubbleHeadroomEpoch = raw.epoch;
+        }
+        clearTransientStageLocks();
+        scheduleAgentBubbleLayout();
+        return;
+      }
+      const parsed: BubbleHeadroomInsets =
+        typeof raw === 'number'
+          ? { top: Number.isFinite(raw) && raw > 0 ? raw : 0, left: 0, right: 0 }
+          : {
+              top: Number.isFinite(raw?.top) && raw.top > 0 ? raw.top : 0,
+              left: Number.isFinite(raw?.left) && raw.left > 0 ? raw.left : 0,
+              right: Number.isFinite(raw?.right) && raw.right > 0 ? raw.right : 0,
+              epoch: raw?.epoch,
+            };
+      if (typeof parsed.epoch === 'number' && parsed.epoch > bubbleHeadroomEpoch) {
+        bubbleHeadroomEpoch = parsed.epoch;
+      }
+      const prevHoriz = appliedBubbleLeftLog + appliedBubbleRightLog;
+      appliedBubbleHeadroomLog = parsed.top;
+      appliedBubbleLeftLog = parsed.left;
+      appliedBubbleRightLog = parsed.right;
 
-function hideReminderAlert(): void {
-  const el = document.getElementById('reminder-alert');
-  if (!el || el.classList.contains('hidden')) return;
-  el.classList.add('is-out');
-  if (reminderHideTimer !== null) {
-    window.clearTimeout(reminderHideTimer);
-    reminderHideTimer = null;
-  }
-  window.setTimeout(() => {
-    el.classList.remove('is-out');
-    el.classList.add('hidden');
-  }, 300);
-}
-
-function startPetCareTicker(): void {  const tick = (): void => {
-    const st = tickPetCare();
-    updatePetCareUI(st);
-    renderCareQuickbar(st);
-    void emit('kuro-pet-care-state', st).catch(() => {});
-
-    const needs = petCareNeeds(st);
-    const top = needs[0] ?? null;
-    const key = top ? `${top.action}:${top.urgent ? 1 : 0}` : '';
-    const levelChanged = key !== lastCareNeedKey;
-    lastCareNeedKey = key;
-    if (!top) return;
-
-    // Speak up as soon as a need appears or worsens, then stay quiet for a while.
-    // No modal popover anymore: just a speech bubble, and if the quick bar is
-    // already visible its matching button gently pulses to hint what to tap.
-    const interval = top.urgent ? 3 * 60_000 : 10 * 60_000;
-    if (!levelChanged && Date.now() - lastCareWarnAt <= interval) return;
-    lastCareWarnAt = Date.now();
-    agentCompanion.handleEvent({
-      kind: 'bubble',
-      source: 'pet-care',
-      text: `${top.text} · 点头顶按钮 ${top.actionLabel}`,
-      ttlMs: 6500,
+      document.documentElement.style.setProperty('--bubble-headroom', `${parsed.top}px`);
+      if (parsed.left > 0 || parsed.right > 0) {
+        document.documentElement.style.setProperty('--bubble-pad-left', `${parsed.left}px`);
+        document.documentElement.style.setProperty('--bubble-pad-right', `${parsed.right}px`);
+      } else {
+        document.documentElement.style.removeProperty('--bubble-pad-left');
+        document.documentElement.style.removeProperty('--bubble-pad-right');
+      }
+      // Always release temporary px locks so `.pet-stage` tracks real viewport dimensions
+      // via `calc(100vw - left - right)` / `calc(100vh - top)`.
+      clearTransientStageLocks();
+      engine?.resize();
+      engine3d?.resize();
+      applyAgentBubbleStackPosition();
+      if (Math.abs(parsed.left + parsed.right - prevHoriz) > 0.5) {
+        scheduleAgentBubbleLayout();
+      }
+    })
+    .catch(() => {
+      clearTransientStageLocks();
+      if (appliedBubbleLeftLog <= 0 && appliedBubbleRightLog <= 0) {
+        document.documentElement.style.removeProperty('--bubble-pad-left');
+        document.documentElement.style.removeProperty('--bubble-pad-right');
+      }
+    })
+    .finally(() => {
+      bubbleHeadroomInFlight = false;
+      const queued = bubbleHeadroomQueuedReq;
+      bubbleHeadroomQueuedReq = null;
+      if (
+        queued !== null &&
+        reqEpoch === bubbleHeadroomEpoch &&
+        (queued.top !== Math.round(appliedBubbleHeadroomLog) ||
+          queued.horiz !== Math.round(appliedBubbleLeftLog + appliedBubbleRightLog))
+      ) {
+        flushBubbleHeadroomRequest(queued);
+      }
     });
-  };
-  window.setTimeout(tick, 6_000);
-  window.setInterval(tick, 30_000);
 }
-updatePetCareUI(getPetCareState());
-startPetCareTicker();
-companion.start();
+
+function syncAgentBubbleLayout(): void {
+  const { neededHeadroomLog, neededHorizLog } = applyAgentBubbleStackPosition();
+  const currentTop = Math.round(appliedBubbleHeadroomLog);
+  const currentHoriz = Math.round(appliedBubbleLeftLog + appliedBubbleRightLog);
+  const needsGrow = neededHeadroomLog > currentTop || neededHorizLog > currentHoriz;
+  const needsShrink = neededHeadroomLog < currentTop || neededHorizLog < currentHoriz;
+
+  if (needsGrow) {
+    if (bubbleHeadroomShrinkTimer !== null) {
+      window.clearTimeout(bubbleHeadroomShrinkTimer);
+      bubbleHeadroomShrinkTimer = null;
+    }
+    flushBubbleHeadroomRequest({
+      top: Math.max(neededHeadroomLog, currentTop),
+      horiz: Math.max(neededHorizLog, currentHoriz),
+    });
+  } else if (needsShrink) {
+    // Delay shrinking past the 180ms `.leaving` fade-out so rapid session churn never bounces.
+    if (bubbleHeadroomShrinkTimer !== null) {
+      window.clearTimeout(bubbleHeadroomShrinkTimer);
+    }
+    bubbleHeadroomShrinkTimer = window.setTimeout(() => {
+      bubbleHeadroomShrinkTimer = null;
+      const latest = applyAgentBubbleStackPosition();
+      const curT = Math.round(appliedBubbleHeadroomLog);
+      const curH = Math.round(appliedBubbleLeftLog + appliedBubbleRightLog);
+      if (latest.neededHeadroomLog !== curT || latest.neededHorizLog !== curH) {
+        flushBubbleHeadroomRequest({
+          top: latest.neededHeadroomLog,
+          horiz: latest.neededHorizLog,
+        });
+      }
+    }, 260);
+  } else if (bubbleHeadroomShrinkTimer !== null) {
+    window.clearTimeout(bubbleHeadroomShrinkTimer);
+    bubbleHeadroomShrinkTimer = null;
+  }
+}
+
+function scheduleAgentBubbleLayout(immediate = false): void {
+  if (immediate) {
+    if (bubbleLayoutRafId !== null) {
+      cancelAnimationFrame(bubbleLayoutRafId);
+      bubbleLayoutRafId = null;
+    }
+    syncAgentBubbleLayout();
+    return;
+  }
+  if (bubbleLayoutRafId !== null) return;
+  bubbleLayoutRafId = requestAnimationFrame(() => {
+    bubbleLayoutRafId = null;
+    syncAgentBubbleLayout();
+  });
+}
+
+const agentCompanion = new AgentCompanionController({
+  bubbleEl: agentBubbleEl,
+  getTarget: () => (active3d && engine3d ? engine3d : engine),
+  is3DTarget: () => Boolean(active3d && engine3d),
+  allowSound: () =>
+    settings.soundEnabled !== false &&
+    !settings.soundMuted &&
+    normalizeVolume(settings.soundVolume) > 0.001,
+  onLayoutChange: () => scheduleAgentBubbleLayout(),
+});
 
 window.addEventListener('resize', () => {
+  // Self-heal if native window shrank underneath stale bubble insets or transient px locks.
+  if (
+    !bubbleHeadroomInFlight &&
+    ((appliedBubbleHeadroomLog > 0 && window.innerHeight <= appliedBubbleHeadroomLog + 32) ||
+      (appliedBubbleLeftLog + appliedBubbleRightLog > 0 &&
+        window.innerWidth <= appliedBubbleLeftLog + appliedBubbleRightLog + 32))
+  ) {
+    resetBubbleHeadroomCss();
+  }
+  engine?.resize();
   engine3d?.resize();
-  syncSysmonBounds();
-  if (careQuickbarOpen) placeCareQuickbar();
-  syncCareQuickbarBounds();
+  scheduleAgentBubbleLayout();
 });
+if (petStageEl && typeof ResizeObserver !== 'undefined') {
+  const stageResizeObserver = new ResizeObserver(() => {
+    engine?.resize();
+    engine3d?.resize();
+  });
+  stageResizeObserver.observe(petStageEl);
+}
+window.addEventListener('pagehide', () => engine3d?.cancelHandover());
 
 function bindCanvas3dListeners(el: HTMLCanvasElement): void {
   if (canvas3dMouseDownListener) {
     el.addEventListener('mousedown', canvas3dMouseDownListener);
+  }
+  if (canvas3dMouseMoveListener) {
+    el.addEventListener('mousemove', canvas3dMouseMoveListener);
+  }
+  if (canvas3dMouseLeaveListener) {
+    el.addEventListener('mouseleave', canvas3dMouseLeaveListener);
   }
   if (canvas3dContextMenuListener) {
     el.addEventListener('contextmenu', canvas3dContextMenuListener);
@@ -914,8 +1081,18 @@ function bindCanvas3dListeners(el: HTMLCanvasElement): void {
         active3d = false;
         canvas3d.classList.add('hidden');
         canvas.classList.remove('hidden');
-        engine.resize();
-        engine.start();
+        if (engine) {
+          syncEngine2DState();
+          engine.start();
+        } else {
+          void ensureEngine2D().then((loaded) => {
+            if (!loaded || active3d) return;
+            canvas3d.classList.add('hidden');
+            canvas.classList.remove('hidden');
+            syncEngine2DState();
+            loaded.start();
+          });
+        }
       }
       window.setTimeout(() => {
         if (wants3DNow() && !engine3d && !loading3dPromise) {
@@ -941,7 +1118,7 @@ function replaceCanvas3d(): HTMLCanvasElement {
   fresh.id = 'pet-canvas-3d';
   fresh.className = old.className;
   fresh.style.opacity = old.style.opacity;
-  fresh.classList.remove('pet-hover', 'pet-dragging');
+  fresh.classList.remove('pet-hover', 'pet-dragging', 'webgl-probe-init');
   old.replaceWith(fresh);
   canvas3d = fresh;
   canvas3dDirty = false;
@@ -981,58 +1158,59 @@ function schedule3dDisposeIf2D(): void {
   }, IDLE_3D_DISPOSE_MS);
 }
 
+/** 大肥鱼 / 奶娃是专属 2D 精灵形象：不戴耳机/项圈、不支持 3D、不参与通用换肤过场。 */
+function isSpecial2DBreed(id: string | null | undefined): boolean {
+  return id === 'dafeiyu' || id === 'naiwa';
+}
+
 function shouldWearHeadphonesNow(): boolean {
-  if (settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa') return false;
+  if (isSpecial2DBreed(settings.catBreed)) return false;
   const hm: HeadphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
       ? settings.headphoneMode
       : 'off';
   if (hm === 'on') return true;
   if (hm === 'off') return false;
-  return gameActive;
+  return gameActive || gamepadActive;
+}
+
+function shouldUseTabletNow(): boolean {
+  if (isSpecial2DBreed(settings.catBreed)) return false;
+  const tm =
+    settings.tabletMode === 'mouse' || settings.tabletMode === 'tablet'
+      ? settings.tabletMode
+      : 'auto';
+  if (tm === 'tablet') return true;
+  if (tm === 'mouse') return false;
+  return tabletActive;
+}
+
+function shouldUseGamepadNow(): boolean {
+  if (isSpecial2DBreed(settings.catBreed)) return false;
+  const gm =
+    settings.gamepadMode === 'off' || settings.gamepadMode === 'on'
+      ? settings.gamepadMode
+      : 'auto';
+  if (gm === 'on') return true;
+  if (gm === 'off') return false;
+  return gamepadActive;
 }
 
 function wants3DNow(): boolean {
   return (
     settings.renderMode !== '2d' &&
-    settings.catBreed !== 'dafeiyu' &&
-    settings.catBreed !== 'naiwa' &&
+    !isSpecial2DBreed(settings.catBreed) &&
     !tailPickerOpen &&
     !isWin7Ulw &&
     !webgl3dUnavailable
   );
 }
 
-let renderPaused = false;
-
-/**
- * Stop both render loops while the pet window is hidden. `engine.stop()` also
- * clears the idle setTimeout pacing, and wakeAction() deliberately refuses to
- * restart a stopped engine, so the pause sticks until we resume explicitly.
- */
-function setRenderPaused(paused: boolean): void {
-  if (renderPaused === paused) return;
-  renderPaused = paused;
-  if (paused) {
-    engine.stop();
-    engine3d?.stop();
-    return;
-  }
-  if (active3d && engine3d) engine3d.start();
-  else engine.start();
-}
-
-// Fallback for ordinary window minimising/hiding where WebView2 reports it.
-document.addEventListener('visibilitychange', () => {
-  setRenderPaused(document.hidden);
-});
-
 function syncEngine3DState(): void {
   if (!engine3d) return;
   const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
-  const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
+  const kbLayout: KeyboardLayoutId = normalizeKeyboardLayout(settings.keyboardLayout);
   const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
-  const kbTheme = normalizeKeyboardTheme(settings.keyboardTheme);
   const tailMode: TailKeyMode =
     settings.tailKeyMode === 'custom' ||
     settings.tailKeyMode === 'edge' ||
@@ -1050,31 +1228,206 @@ function syncEngine3DState(): void {
 
   engine3d.showKeyBubbles = settings.showKeyBubbles;
   engine3d.setRenderStyle('3d');
-  if (activeCat) {
+  if (activeCat && !engine3d.isHandoverActive()) {
     engine3d.setCatSkin(activeCat);
   }
-  engine3d.setCollar(collar);
+  engine3d.setCollar(isSpecial2DBreed(activeCat?.id) ? 'none' : collar);
+  engine3d.setNameTag(
+    buildNameTagConfigForCat({
+      catId: activeCat?.id ?? settings.catBreed,
+      customCatName: activeCat?.name,
+      builtin: activeCat?.builtin !== false,
+      collarColor: collar,
+      catNameTags: settings.catNameTags,
+    }),
+  );
   engine3d.setHeadphones(shouldWearHeadphonesNow());
-  engine3d.setGameActive(gameActive);
-  engine3d.setKeyboardTheme(kbTheme);
-  engine3d.setKeyboardConfig(kbLayout, kbOrient);
+  engine3d.setTabletActive(shouldUseTabletNow());
+  engine3d.setGamepadActive(shouldUseGamepadNow());
+  engine3d.setGameActive(gameActive || gpuEcoActive);
+  if (!settings.trackpadEnabled) lastPadPoints = [];
+  engine3d.setTrackpad(settings.trackpadEnabled === true);
+  engine3d.onTrackpad(lastPadPoints);
+  engine3d.setKeyboardConfig(kbLayout, kbOrient, settings.whiteKeyboard === true);
   engine3d.setTailKeyConfig(tailMode, tailIds);
   engine3d.setPrivacyMode(privacyActive);
-  engine3d.setFpsCap(settings.fpsCap === 30 ? 30 : 0);
-  engine3d.setPeekEdge(engine.getPeekEdge());
+  engine3d.setEyeGazeMode(settings.eyeGazeMode === 'window' ? 'window' : 'screen');
+  engine3d.setFpsCap(settings.fpsCap === 30 ? 30 : settings.fpsCap === 60 ? 60 : 0);
+  engine3d.setPeekEdge(currentPeekEdge);
+  engine3d.setPeekPreview(currentPeekPreviewEdge);
   engine3d.resize();
+}
+
+function syncEngine2DState(): void {
+  if (!engine) return;
+  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+  const nextCatId = activeCat?.id || 'black';
+  const kbLayout: KeyboardLayoutId = normalizeKeyboardLayout(settings.keyboardLayout);
+  const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
+  const tailMode: TailKeyMode =
+    settings.tailKeyMode === 'custom' ||
+    settings.tailKeyMode === 'edge' ||
+    settings.tailKeyMode === 'off'
+      ? settings.tailKeyMode
+      : 'smart';
+  const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
+  const collarColor: CollarColorId =
+    settings.collarColor === 'red' ||
+    settings.collarColor === 'blue' ||
+    settings.collarColor === 'pink' ||
+    settings.collarColor === 'green'
+      ? settings.collarColor
+      : 'none';
+  const eyeGazeMode: 'screen' | 'window' = settings.eyeGazeMode === 'window' ? 'window' : 'screen';
+  const fpsCapNum = settings.fpsCap === 30 ? 30 : settings.fpsCap === 60 ? 60 : 0;
+
+  engine.syncPrivacyLabel();
+  engine.showKeyBubbles = settings.showKeyBubbles;
+  engine.setCatAppearance(nextCatId, activeCat);
+  engine.setHeadphones(shouldWearHeadphonesNow());
+  engine.setNameTag(
+    buildNameTagConfigForCat({
+      catId: activeCat?.id ?? settings.catBreed,
+      customCatName: activeCat?.name,
+      builtin: activeCat?.builtin !== false,
+      collarColor,
+      catNameTags: settings.catNameTags,
+    }),
+  );
+  engine.setTabletActive(shouldUseTabletNow());
+  engine.setGamepadActive(shouldUseGamepadNow());
+  engine.setGameActive(gameActive || gpuEcoActive);
+  if (!settings.trackpadEnabled) lastPadPoints = [];
+  engine.setTrackpad(settings.trackpadEnabled === true);
+  engine.onTrackpad(lastPadPoints);
+  engine.setKeyboardConfig(kbLayout, kbOrient, settings.whiteKeyboard === true);
+  engine.setTailKeyConfig(tailMode, tailIds);
+  engine.setPrivacyMode(privacyActive);
+  engine.setEyeGazeMode(eyeGazeMode);
+  engine.setFpsCap(fpsCapNum);
+  engine.setPeekEdge(currentPeekEdge);
+  engine.setPeekPreview(currentPeekPreviewEdge);
+  if (!sliderDragging) {
+    engine.setRenderScale(settings.scale);
+  }
+  if (tailPickerOpen) {
+    engine.setTailPickerActive(true, tailPickerSelection);
+  }
+  engine.resize();
+}
+
+function disposeEngine2D(): void {
+  if (!engine) return;
+  const old = engine;
+  engine = null;
+  old.onDeepSleep = null;
+  old.onInteractionSync = null;
+  old.onTreatUpdate = null;
+  old.onAfterRender = null;
+  old.stop();
+  old.releaseCachedResources();
+  canvas.width = 1;
+  canvas.height = 1;
+  canvas.classList.add('hidden');
+}
+
+function cancelPending2dDispose(): void {
+  if (dispose2dTimer !== null) {
+    window.clearTimeout(dispose2dTimer);
+    dispose2dTimer = null;
+  }
+}
+
+function schedule2dDisposeIf3D(): void {
+  cancelPending2dDispose();
+  if (!engine || !active3d || tailPickerOpen || !wants3DNow()) return;
+  dispose2dTimer = window.setTimeout(() => {
+    dispose2dTimer = null;
+    if (engine && active3d && !tailPickerOpen && wants3DNow()) {
+      disposeEngine2D();
+      void invoke('trim_idle_memory').catch(() => {});
+    }
+  }, IDLE_2D_DISPOSE_MS);
+}
+
+function ensureEngine2D(): Promise<KuroCatEngine | null> {
+  if (engine) return Promise.resolve(engine);
+  if (loading2dPromise) return loading2dPromise;
+  loading2dPromise = import('./catEngine')
+    .then(({ KuroCatEngine }) => {
+      if (engine) return engine;
+      const created = new KuroCatEngine(canvas);
+      created.onDeepSleep = () => {
+        void invoke('trim_idle_memory').catch(() => {});
+      };
+      created.onInteractionSync = syncPetInteractionToLive;
+      created.onTreatUpdate = (st) => handleTreatEngineUpdate('2d', st);
+      if (win7AfterRenderHook) {
+        created.onAfterRender = win7AfterRenderHook;
+      }
+      lastTreatFedCount2d = 0;
+      engine = created;
+      syncEngine2DState();
+      return created;
+    })
+    .catch((err) => {
+      console.error('Failed to lazy-load 2D engine:', err);
+      return null;
+    })
+    .finally(() => {
+      loading2dPromise = null;
+    });
+  return loading2dPromise;
 }
 
 function activateRenderEngine(): void {
   const want3d = wants3DNow();
   if (!want3d) {
+    cancelPending2dDispose();
     if (active3d) {
+      if (treatModeActive) {
+        suppressTreatEndSync = true;
+        engine3d?.stopTreatMode();
+        suppressTreatEndSync = false;
+      }
       engine3d?.stop();
+      canvas3d.classList.remove('webgl-probe-init');
       canvas3d.classList.add('hidden');
-      canvas.classList.remove('hidden');
-      engine.resize();
-      engine.start();
       active3d = false;
+    }
+    canvas3d.classList.remove('webgl-probe-init');
+    canvas.classList.remove('hidden');
+    if (engine) {
+      syncEngine2DState();
+      engine.start();
+      scheduleAgentBubbleLayout();
+      if (treatModeActive) {
+        suppressTreatEndSync = true;
+        engine.startTreatMode(treatActiveFlavor);
+        suppressTreatEndSync = false;
+        renderTreatHud(engine.getTreatStatus());
+      }
+      if (tailPickerOpen) {
+        syncTailPickerSelection();
+      }
+    } else {
+      void ensureEngine2D().then((loaded) => {
+        if (!loaded || wants3DNow()) return;
+        canvas3d.classList.add('hidden');
+        canvas.classList.remove('hidden');
+        syncEngine2DState();
+        loaded.start();
+        scheduleAgentBubbleLayout();
+        if (treatModeActive) {
+          suppressTreatEndSync = true;
+          loaded.startTreatMode(treatActiveFlavor);
+          suppressTreatEndSync = false;
+          renderTreatHud(loaded.getTreatStatus());
+        }
+        if (tailPickerOpen) {
+          syncTailPickerSelection();
+        }
+      });
     }
     schedule3dDisposeIf2D();
     return;
@@ -1089,14 +1442,31 @@ function activateRenderEngine(): void {
   if (engine3d) {
     syncEngine3DState();
     if (!active3d) {
-      engine.stop();
-      engine.releaseCachedResources();
+      if (engine) {
+        if (treatModeActive) {
+          suppressTreatEndSync = true;
+          engine.stopTreatMode();
+          suppressTreatEndSync = false;
+        }
+        engine.stop();
+        engine.releaseCachedResources();
+        canvas.width = 1;
+        canvas.height = 1;
+      }
       canvas.classList.add('hidden');
-      canvas3d.classList.remove('hidden');
+      canvas3d.classList.remove('hidden', 'webgl-probe-init');
       engine3d.resize();
       engine3d.start();
       active3d = true;
+      scheduleAgentBubbleLayout();
+      if (treatModeActive) {
+        suppressTreatEndSync = true;
+        engine3d.startTreatMode(treatActiveFlavor);
+        suppressTreatEndSync = false;
+        renderTreatHud(engine3d.getTreatStatus());
+      }
     }
+    schedule2dDisposeIf3D();
     return;
   }
 
@@ -1109,27 +1479,45 @@ function activateRenderEngine(): void {
         if (canvas3dDirty) {
           replaceCanvas3d();
         }
-        const created = new KuroCatEngine3D(canvas3d, { embedded: false });
+        // WebKitGTK with ON_DEMAND hardware acceleration can fail or lose WebGL context
+        // when getContext() is called on a `display: none` (0x0) canvas. Give #pet-canvas-3d
+        // a real non-zero invisible layout box during context acquisition.
+        const wasHidden = canvas3d.classList.contains('hidden');
+        if (wasHidden) {
+          canvas3d.classList.remove('hidden');
+          canvas3d.classList.add('webgl-probe-init');
+        }
+        const stage = canvas3d.parentElement;
+        const initW = Math.max(1, stage ? stage.clientWidth : canvas3d.clientWidth || window.innerWidth || 420);
+        const initH = Math.max(1, stage ? stage.clientHeight : canvas3d.clientHeight || window.innerHeight || 440);
+        if (canvas3d.width < 2 || canvas3d.height < 2) {
+          canvas3d.width = initW;
+          canvas3d.height = initH;
+        }
+        const created = new KuroCatEngine3D(canvas3d, { embedded: false, stageHost });
         if (created.isContextLost()) {
           created.dispose();
           replaceCanvas3d();
           throw new Error('WebGL context lost immediately after creation');
         }
         engine3d = created;
+        lastTreatFedCount3d = 0;
         engine3d.onDeepSleep = () => {
           void invoke('trim_idle_memory').catch(() => {});
         };
+        engine3d.onInteractionSync = syncPetInteractionToLive;
+        engine3d.onTreatUpdate = (st) => handleTreatEngineUpdate('3d', st);
         activateRenderEngine();
       })
       .catch((err) => {
-        console.warn('3D WebGL unavailable, keeping 2D mode:', err);
+        console.warn('[KuroCat-3D] unavailable, falling back to 2D mode:', err);
         webgl3dUnavailable = true;
         active3d = false;
         replaceCanvas3d();
+        canvas3d.classList.remove('webgl-probe-init');
         canvas3d.classList.add('hidden');
         canvas.classList.remove('hidden');
-        engine.resize();
-        engine.start();
+        activateRenderEngine();
       })
       .finally(() => {
         loading3dPromise = null;
@@ -1152,8 +1540,7 @@ function formatHeaderCatName(cat: CatSkinConfig): string {
     cat.emoji && displayName.startsWith(cat.emoji)
       ? displayName.slice(cat.emoji.length).trimStart()
       : displayName;
-  void emoji;
-  return `DesktopPet · ${bareName}`;
+  return `${emoji} KuroCat ${bareName}`;
 }
 
 function renderBreedPills(): void {
@@ -1166,8 +1553,9 @@ function renderBreedPills(): void {
     const label = formatBreedPillLabel(cat);
     btn.textContent = label;
     btn.title = label;
-    const accent = cat.accentColor || (cat.id === 'ragdoll' ? '#7ac7ff' : '#c8f538');
-    btn.style.setProperty('--pill-accent', accent);
+    // Local dark appearance keeps a single persimmon UI accent; the cat's
+    // own accentColor still drives its in-game features.
+    btn.style.setProperty('--pill-accent', '#ff7a4d');
     btn.classList.toggle('active', cat.id === settings.catBreed);
     breedPillsEl.appendChild(btn);
   }
@@ -1203,6 +1591,31 @@ function updateOpacitySliderVisual(opacityVal: number | undefined): void {
   }
 }
 
+function normalizeVolume(volumeVal: number | undefined): number {
+  if (typeof volumeVal !== 'number' || !Number.isFinite(volumeVal)) return 1;
+  const normalized = volumeVal >= 10 && volumeVal <= 100 ? volumeVal / 100 : volumeVal;
+  return Math.max(0, Math.min(1, normalized));
+}
+
+function updateVolumeSliderVisual(volumeVal: number | undefined, mutedFlag: boolean | undefined): void {
+  const norm = normalizeVolume(volumeVal);
+  const pctNum = Math.round(norm * 100);
+  const effectivelyMuted = Boolean(mutedFlag) || pctNum === 0;
+  if (volumeSliderEl) {
+    volumeSliderEl.value = String(pctNum);
+    volumeSliderEl.style.setProperty('--pct', `${pctNum}%`);
+    volumeSliderEl.classList.toggle('is-muted', effectivelyMuted);
+  }
+  if (volumeValueEl) {
+    volumeValueEl.textContent = effectivelyMuted ? t('menu.muted_short') : `${pctNum}%`;
+    volumeValueEl.classList.toggle('is-muted', effectivelyMuted);
+  }
+  if (btnVolumeMuteEl) {
+    btnVolumeMuteEl.classList.toggle('is-muted', effectivelyMuted);
+    btnVolumeMuteEl.setAttribute('aria-pressed', effectivelyMuted ? 'true' : 'false');
+  }
+}
+
 function applyPetOpacity(opacityVal: number | undefined): void {
   const clamped = normalizeOpacity(opacityVal);
   // On Win7/8 ULW mode, transparency is composited natively via UpdateLayeredWindow
@@ -1227,40 +1640,14 @@ function syncMenuUI(): void {
   });
   syncSysContextMenuUI();
   syncSysmonBounds();
+  engine3d?.syncPrivacyLabel();
+  engine?.syncPrivacyLabel();
 
-  const btnRestartAdmin = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
-  const adminRestartLabel = document.getElementById('admin-restart-label');
-  const adminText = t(adminStatus.elevated ? 'menu.admin_ready' : 'menu.admin_restart');
-  if (btnRestartAdmin) {
-    btnRestartAdmin.classList.toggle('hidden', !adminStatus.supported);
-    btnRestartAdmin.disabled = adminStatus.elevated;
-  }
-  if (adminRestartLabel) {
-    adminRestartLabel.textContent = adminText;
-  }
-
-  const setCheck = (id: string, on: boolean) => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = on ? '✓' : '';
-  };
-  setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
-  setCheck('chk-bubbles', settings.showKeyBubbles);
-  setCheck('chk-lock', settings.clickThroughLocked);
-  setCheck('chk-sound', settings.soundEnabled);
-  setCheck('chk-typing-sound', Boolean(settings.typingSoundEnabled));
-  setCheck('chk-top', settings.alwaysOnTop);
-  setCheck('chk-autostart', settings.autostart);
-  setCheck('chk-mcp', settings.mcpEnabled);
-
-  if (!sliderDragging) {
-    updateScaleSliderVisual(settings.scale);
-  }
   if (!opacitySliderDragging) {
-    updateOpacitySliderVisual(settings.opacity);
     applyPetOpacity(settings.opacity);
   }
 
-  const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
+  const kbLayout: KeyboardLayoutId = normalizeKeyboardLayout(settings.keyboardLayout);
   const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
   const tailMode: TailKeyMode =
     settings.tailKeyMode === 'custom' ||
@@ -1269,46 +1656,7 @@ function syncMenuUI(): void {
       ? settings.tailKeyMode
       : 'smart';
   const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
-
-  document.querySelectorAll<HTMLButtonElement>('[data-kblayout]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.kblayout === kbLayout);
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-kborient]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.kborient === kbOrient);
-  });
-  const kbTheme = normalizeKeyboardTheme(settings.keyboardTheme);
-  document.querySelectorAll<HTMLButtonElement>('[data-kbtheme]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.kbtheme === kbTheme);
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-tailmode]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tailmode === tailMode);
-  });
-  const fpsCapStr = settings.fpsCap === 30 ? '30' : '0';
-  document.querySelectorAll<HTMLButtonElement>('[data-fpscap]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.fpscap === fpsCapStr);
-  });
-  const langSetting = normalizeLanguageSetting(settings.language);
-  document.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.lang === langSetting);
-  });
-  if (tailModeBadgeEl) {
-    tailModeBadgeEl.textContent = t(`menu.tail_badge_${tailMode}`);
-  }
-  if (tailKeysCountEl) {
-    tailKeysCountEl.textContent = t('menu.tail_keys_count', { count: tailIds.length });
-  }
   const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
-  renderBreedPills();
-
-  // 语音物种在这里统一设置一次：两个渲染引擎都会调各自的皮肤方法，
-  // 若让它们各自 setSpecies，某一方拿到空皮肤时会把物种误重置成 cat，
-  // 造成"切到牛了却还在响猫声"。这里用同源的 activeCat 判定，唯一真相。
-  if (activeCat) {
-    catAudio.setSpecies(resolveSpecies(activeCat.species));
-  }
-
-  const renderMode: DesktopRenderMode =
-    hardwareWebglAvailable && settings.renderMode !== '2d' ? '3d' : '2d';
   const collarColor: CollarColorId =
     settings.collarColor === 'red' ||
     settings.collarColor === 'blue' ||
@@ -1316,71 +1664,271 @@ function syncMenuUI(): void {
     settings.collarColor === 'green'
       ? settings.collarColor
       : 'none';
-  document.querySelectorAll<HTMLButtonElement>('[data-rendermode]').forEach((btn) => {
-    if (btn.dataset.rendermode === '3d') {
-      // No hardware WebGL (software-only machines): 3D would silently fall
-      // back to SwiftShader, so disable the option instead of lying to the user.
-      btn.disabled = !hardwareWebglAvailable;
-      btn.title = hardwareWebglAvailable
-        ? ''
-        : '当前设备无硬件 WebGL 加速，已自动使用 2D';
+  const isDafeiyu = isSpecial2DBreed(settings.catBreed);
+  const eyeGazeMode: 'screen' | 'window' = settings.eyeGazeMode === 'window' ? 'window' : 'screen';
+  if (isDafeiyu && treatModeActive) {
+    cleanupTreatModeDesktop(true);
+  }
+
+  if (menuEl) {
+    const btnRestartAdmin = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
+    const adminRestartLabel = document.getElementById('admin-restart-label');
+    const adminText = t(adminStatus.elevated ? 'menu.admin_ready' : 'menu.admin_restart');
+    if (btnRestartAdmin) {
+      btnRestartAdmin.classList.toggle('hidden', !adminStatus.supported);
+      btnRestartAdmin.disabled = adminStatus.elevated;
     }
-    btn.classList.toggle('active', btn.dataset.rendermode === renderMode);
-  });
-  document.querySelectorAll<HTMLButtonElement>('[data-collar]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.collar === collarColor);
-  });
-  const renderModeRowEl = document.getElementById('render-mode-row');
-  if (renderModeRowEl) {
-    renderModeRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa');
-  }
-  const collarRowEl = document.getElementById('collar-row');
-  if (collarRowEl) {
-    collarRowEl.classList.toggle('hidden', renderMode === '2d' || settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa');
+    if (adminRestartLabel) {
+      adminRestartLabel.textContent = adminText;
+    }
+
+    const setCheck = (id: string, on: boolean) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = on ? '✓' : '';
+    };
+    setCheck('chk-privacy', settings.privacyPasswordGuard !== false);
+    setCheck('chk-bubbles', settings.showKeyBubbles);
+    setCheck('chk-lock', settings.clickThroughLocked);
+    setCheck('chk-sound', settings.soundEnabled);
+    setCheck('chk-idle-purr', Boolean(settings.idlePurrEnabled));
+    setCheck('chk-typing-sound', Boolean(settings.typingSoundEnabled));
+    document
+      .getElementById('chk-switch-animation')
+      ?.setAttribute('aria-checked', String(settings.laoWuHandover !== false));
+    setCheck('chk-mute', Boolean(settings.soundMuted) || normalizeVolume(settings.soundVolume) <= 0.001);
+    setCheck('chk-top', settings.alwaysOnTop);
+    setCheck('chk-yield-fullscreen', Boolean(settings.yieldOnFullscreen));
+    setCheck('chk-autostart', settings.autostart);
+    setCheck('chk-autostart-admin', Boolean(settings.autostart && settings.autostartAdmin));
+    const btnAutostartAdmin = document.getElementById('btn-autostart-admin') as HTMLButtonElement | null;
+    if (btnAutostartAdmin) {
+      btnAutostartAdmin.classList.toggle('hidden', !adminStatus.supported);
+    }
+    setCheck('chk-mcp', settings.mcpEnabled);
+
+    if (!sliderDragging) {
+      updateScaleSliderVisual(settings.scale);
+    }
+    if (!opacitySliderDragging) {
+      updateOpacitySliderVisual(settings.opacity);
+    }
+    if (!volumeSliderDragging) {
+      updateVolumeSliderVisual(settings.soundVolume, settings.soundMuted);
+    }
+
+    syncDeskOptions(settings, isMacPlatform(), padUnavailable);
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-kblayout]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.kblayout === kbLayout);
+    });
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-kborient]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.kborient === kbOrient);
+    });
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-tailmode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tailmode === tailMode);
+    });
+    const fpsCapStr = settings.fpsCap === 30 ? '30' : '0';
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-fpscap]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.fpscap === fpsCapStr);
+    });
+    const langSetting = normalizeLanguageSetting(settings.language);
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-lang]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.lang === langSetting);
+    });
+    if (tailModeBadgeEl) {
+      tailModeBadgeEl.textContent = t(`menu.tail_badge_${tailMode}`);
+    }
+    if (tailKeysCountEl) {
+      tailKeysCountEl.textContent = t('menu.tail_keys_count', { count: tailIds.length });
+    }
+    renderBreedPills();
+
+    const renderMode: DesktopRenderMode = settings.renderMode === '2d' ? '2d' : '3d';
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-rendermode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.rendermode === renderMode);
+    });
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-collar]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.collar === collarColor);
+    });
+    const curBreedId = (settings.catBreed || 'black').trim();
+    const activeTagEntry: CatNameTagEntry = resolveCatNameTagEntry(
+      curBreedId,
+      settings.catNameTags,
+      activeCat?.name,
+      activeCat?.builtin !== false,
+    );
+    const breedSwitched = lastSyncedTagBreed !== curBreedId;
+    lastSyncedTagBreed = curBreedId;
+    const legacyTreatBtnEl = document.getElementById('btn-legacy-feed-treat');
+    if (legacyTreatBtnEl) {
+      legacyTreatBtnEl.classList.toggle('hidden', isDafeiyu);
+    }
+    const renderModeRowEl = document.getElementById('render-mode-row');
+    if (renderModeRowEl) {
+      renderModeRowEl.classList.toggle('hidden', isDafeiyu);
+    }
+    const collarRowEl = document.getElementById('collar-row');
+    if (collarRowEl) {
+      collarRowEl.classList.toggle('hidden', isDafeiyu);
+    }
+    if (nameTagSwitch) nameTagSwitch.checked = !activeTagEntry.hidden;
+    if (nameTagInputEl?.parentElement) nameTagInputEl.parentElement.hidden = !!activeTagEntry.hidden;
+    if (nameTagRowEl) {
+      nameTagRowEl.classList.toggle('hidden', isDafeiyu);
+    }
+    if (
+      nameTagInputEl &&
+      (breedSwitched || (!nameTagComposing && document.activeElement !== nameTagInputEl))
+    ) {
+      nameTagInputEl.value = activeTagEntry.name;
+    }
+    if (nameTagClearBtnEl) {
+      const displayedVal = nameTagInputEl ? nameTagInputEl.value.trim() : activeTagEntry.name;
+      nameTagClearBtnEl.classList.toggle('hidden', displayedVal.length === 0);
+    }
+    if (nameTagMatRowEl) {
+      nameTagMatRowEl.classList.toggle(
+        'hidden',
+        isDafeiyu || !!activeTagEntry.hidden || activeTagEntry.name.length === 0 || collarColor === 'none',
+      );
+    }
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-tagmat]').forEach((btn) => {
+      const isActive = btn.dataset.tagmat === activeTagEntry.material;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+    });
+
+    const headphoneMode: HeadphoneMode =
+      settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
+        ? settings.headphoneMode
+        : 'off';
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-headphonemode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.headphonemode === headphoneMode);
+    });
+    const headphoneRowEl = document.getElementById('headphone-row');
+    if (headphoneRowEl) {
+      headphoneRowEl.classList.toggle('hidden', isDafeiyu);
+    }
+
+    const tabletMode =
+      settings.tabletMode === 'mouse' || settings.tabletMode === 'tablet'
+        ? settings.tabletMode
+        : 'auto';
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-tabletmode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tabletmode === tabletMode);
+    });
+    const tabletRowEl = document.getElementById('tablet-row');
+    if (tabletRowEl) {
+      tabletRowEl.classList.toggle('hidden', isDafeiyu);
+    }
+
+    const gamepadMode =
+      settings.gamepadMode === 'off' || settings.gamepadMode === 'on'
+        ? settings.gamepadMode
+        : 'auto';
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-gamepadmode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.gamepadmode === gamepadMode);
+    });
+
+    menuEl.querySelectorAll<HTMLButtonElement>('[data-eyegazemode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.eyegazemode === eyeGazeMode);
+    });
+    const eyeGazeRowEl = document.getElementById('eye-gaze-row');
+    if (eyeGazeRowEl) {
+      eyeGazeRowEl.classList.toggle('hidden', isDafeiyu);
+    }
+    const gamepadRowEl = document.getElementById('gamepad-row');
+    if (gamepadRowEl) {
+      gamepadRowEl.classList.toggle('hidden', isDafeiyu);
+    }
+
+    const headerEl = document.getElementById('menu-header');
+    if (headerEl && activeCat) {
+      headerEl.textContent = formatHeaderCatName(activeCat);
+      headerEl.style.color = '#ff7a4d';
+    }
+
+    const updateLabelEl = document.getElementById('update-btn-label');
+    if (updateLabelEl) {
+      updateLabelEl.textContent = t('menu.check_update', { ver: appVersion }).replace(/\s*v[\d.]+$/i, '');
+    }
   }
 
-  const headphoneMode: HeadphoneMode =
-    settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
-      ? settings.headphoneMode
-      : 'off';
-  document.querySelectorAll<HTMLButtonElement>('[data-headphonemode]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.headphonemode === headphoneMode);
-  });
-  const headphoneRowEl = document.getElementById('headphone-row');
-  if (headphoneRowEl) {
-    headphoneRowEl.classList.toggle('hidden', settings.catBreed === 'dafeiyu' || settings.catBreed === 'naiwa');
+  const fpsCapNum = settings.fpsCap === 30 ? 30 : settings.fpsCap === 60 ? 60 : 0;
+  if (engine) {
+    engine.showKeyBubbles = settings.showKeyBubbles;
   }
+  const nextCatId = activeCat?.id || 'black';
+  const prevCatId = appliedCatId;
+  const prevCatSkin = appliedCatSkin;
+  const breedChanged = prevCatId !== null && prevCatId !== nextCatId;
+  const draggingNow =
+    canvas.classList.contains('pet-dragging') || canvas3d.classList.contains('pet-dragging');
+  const peekingNow =
+    currentPeekEdge !== 'none' ||
+    (engine?.getPeekEdge() ?? 'none') !== 'none' ||
+    (engine3d?.getPeekEdge() ?? 'none') !== 'none';
+  const allowHandover =
+    settings.laoWuHandover !== false &&
+    !privacyActive &&
+    !tailPickerOpen &&
+    !treatModeActive &&
+    !draggingNow &&
+    !peekingNow;
 
-  const headerEl = document.getElementById('menu-header');
-  if (headerEl && activeCat) {
-    headerEl.textContent = formatHeaderCatName(activeCat);
-    headerEl.style.color = activeCat.accentColor || '#c8f538';
+  engine?.setCatAppearance(nextCatId, activeCat);
+  if (!allowHandover || !wants3DNow()) {
+    engine3d?.cancelHandover();
+  } else if (
+    breedChanged &&
+    active3d &&
+    engine3d &&
+    !engine3d.isContextLost() &&
+    !isSpecial2DBreed(prevCatId) &&
+    activeCat
+  ) {
+    engine3d.transitionToSkin(activeCat, prevCatSkin ?? undefined);
   }
+  appliedCatId = nextCatId;
+  appliedCatSkin = activeCat ? { ...activeCat } : null;
 
-  const updateLabelEl = document.getElementById('update-btn-label');
-  if (updateLabelEl) {
-    updateLabelEl.textContent = t('menu.check_update', { ver: appVersion }).replace(/\s*v[\d.]+$/i, '');
-  }
-
-  const fpsCapNum = settings.fpsCap === 30 ? 30 : 0;
-  engine.showKeyBubbles = settings.showKeyBubbles;
-  engine.setCatAppearance(activeCat?.id || 'black', activeCat);
-  engine.setHeadphones(shouldWearHeadphonesNow());
-  engine.setKeyboardConfig(kbLayout, kbOrient);
-  engine.setTailKeyConfig(tailMode, tailIds);
-  engine.setFpsCap(fpsCapNum);
+  engine?.setHeadphones(shouldWearHeadphonesNow());
+  engine?.setNameTag(
+    buildNameTagConfigForCat({
+      catId: activeCat?.id ?? settings.catBreed,
+      customCatName: activeCat?.name,
+      builtin: activeCat?.builtin !== false,
+      collarColor,
+      catNameTags: settings.catNameTags,
+    }),
+  );
+  engine?.setTabletActive(shouldUseTabletNow());
+  engine3d?.setTabletActive(shouldUseTabletNow());
+  engine?.setGamepadActive(shouldUseGamepadNow());
+  engine3d?.setGamepadActive(shouldUseGamepadNow());
+  if (!settings.trackpadEnabled) lastPadPoints = [];
+  engine?.setTrackpad(settings.trackpadEnabled === true);
+  engine?.onTrackpad(lastPadPoints);
+  engine?.setKeyboardConfig(kbLayout, kbOrient, settings.whiteKeyboard === true);
+  engine?.setTailKeyConfig(tailMode, tailIds);
+  engine?.setEyeGazeMode(eyeGazeMode);
+  engine3d?.setEyeGazeMode(eyeGazeMode);
+  engine?.setFpsCap(fpsCapNum);
   engine3d?.setFpsCap(fpsCapNum);
   if (!sliderDragging) {
-    engine.setRenderScale(settings.scale);
+    engine?.setRenderScale(settings.scale);
   }
+  catAudio.setMasterVolume(normalizeVolume(settings.soundVolume));
+  catAudio.setMuted(Boolean(settings.soundMuted));
   catAudio.setEnabled(settings.soundEnabled);
+  catAudio.setIdlePurrEnabled(Boolean(settings.idlePurrEnabled));
   catAudio.setTypingSoundEnabled(Boolean(settings.typingSoundEnabled));
   activateRenderEngine();
   if (tailPickerOpen) syncTailPickerSelection();
+  scheduleAgentBubbleLayout();
 }
 
 function syncWindowInteractiveState(): void {
-  const open = !menuEl.classList.contains('hidden');
+  const open = Boolean(menuEl && !menuEl.classList.contains('hidden'));
   void invoke('set_menu_open', { open });
 }
 
@@ -1390,12 +1938,18 @@ function syncTailPickerBounds(): void {
     return;
   }
 
+  const stageRect = petStageEl?.getBoundingClientRect();
+  const baseLeft = stageRect && stageRect.width >= 4 ? stageRect.left : 0;
+  const baseTop = stageRect && stageRect.height >= 4 ? stageRect.top : 0;
+  const baseW = stageRect && stageRect.width >= 4 ? stageRect.width : window.innerWidth;
+  const baseH = stageRect && stageRect.height >= 4 ? stageRect.height : window.innerHeight;
   const normalized = (rect: DOMRect) => [
-    rect.left / window.innerWidth,
-    rect.top / window.innerHeight,
-    rect.right / window.innerWidth,
-    rect.bottom / window.innerHeight,
+    (rect.left - baseLeft) / baseW,
+    (rect.top - baseTop) / baseH,
+    (rect.right - baseLeft) / baseW,
+    (rect.bottom - baseTop) / baseH,
   ];
+  if (!engine) return;
   void invoke('set_tail_picker_bounds', {
     bounds: {
       toolbar: normalized(tailPickerBarEl.getBoundingClientRect()),
@@ -1414,12 +1968,12 @@ function syncTailPickerSelection(): void {
     const presetKeys = getTailPresetKeys(button.dataset.tailpreset ?? '', layout);
     button.setAttribute('aria-pressed', String(isTailPresetSelected(presetKeys)));
   }
-  engine.setTailPickerActive(true, tailPickerSelection);
+  engine?.setTailPickerActive(true, tailPickerSelection);
   syncTailPickerBounds();
 }
 
 function closeContextMenu(): void {
-  if (!menuEl.classList.contains('hidden')) {
+  if (menuEl && !menuEl.classList.contains('hidden')) {
     menuEl.classList.add('hidden');
     syncWindowInteractiveState();
     syncWin7OverlayFn?.(false);
@@ -1428,28 +1982,37 @@ function closeContextMenu(): void {
 }
 
 function openContextMenu(clientX: number, clientY: number): void {
+  if (treatModeActive) {
+    cleanupTreatModeDesktop(true);
+  }
   // Always pop the dedicated non-overlapping side menu window beside the cat so it NEVER blocks the pet!
-  if (!menuEl.classList.contains('hidden')) {
+  if (menuEl && !menuEl.classList.contains('hidden')) {
     menuEl.classList.add('hidden');
     syncWindowInteractiveState();
     syncWin7OverlayFn?.(false);
   }
   void invoke('open_context_menu').catch(() => {
     // Defensive fallback to inline menu if side-window creation ever fails on an unsupported WM
-    menuEl.classList.remove('hidden');
-    const mw = menuEl.offsetWidth || 236;
-    const mh = menuEl.offsetHeight || 360;
-    const left = Math.max(8, Math.min(window.innerWidth - mw - 8, clientX));
-    const top = Math.max(8, Math.min(window.innerHeight - mh - 8, clientY));
-    menuEl.style.left = `${left}px`;
-    menuEl.style.top = `${top}px`;
-    syncWindowInteractiveState();
-    syncWin7OverlayFn?.(true);
+    void ensureInlineContextMenuMounted().then((el) => {
+      if (!el) return;
+      el.classList.remove('hidden');
+      const mw = el.offsetWidth || 236;
+      const mh = el.offsetHeight || 360;
+      const left = Math.max(8, Math.min(window.innerWidth - mw - 8, clientX));
+      const top = Math.max(8, Math.min(window.innerHeight - mh - 8, clientY));
+      el.style.left = `${left}px`;
+      el.style.top = `${top}px`;
+      syncWindowInteractiveState();
+      syncWin7OverlayFn?.(true);
+    });
   });
 }
 
 async function openTailPicker(): Promise<void> {
   if (tailPickerOpen || tailPickerLoading) return;
+  if (treatModeActive) {
+    cleanupTreatModeDesktop(true);
+  }
   tailPickerLoading = true;
   try {
     settings = await invoke<AppSettings>('get_settings');
@@ -1458,6 +2021,7 @@ async function openTailPicker(): Promise<void> {
     tailPickerOpen = true;
     closeContextMenu();
     tailPickerBarEl.classList.remove('hidden');
+    await ensureEngine2D();
     syncMenuUI();
     requestAnimationFrame(() => syncWin7OverlayFn?.(true));
   } catch (error) {
@@ -1474,7 +2038,7 @@ function closeTailPicker(): void {
   tailPickerSelection.clear();
   tailPickerBarEl.classList.add('hidden');
   canvas.classList.remove('tail-key-hover');
-  engine.setTailPickerActive(false);
+  engine?.setTailPickerActive(false);
   syncTailPickerBounds();
   activateRenderEngine();
   syncWin7OverlayFn?.(false);
@@ -1549,157 +2113,17 @@ async function confirmTailPicker(): Promise<void> {
   syncMenuUI();
 }
 
-/** 奶娃 / 大肥鱼是专属形象，使用独立渲染，不参与通用 2D 交接过场。 */
-function isSpecialSkin(id: string): boolean {
-  return id === 'dafeiyu' || id === 'naiwa';
-}
-
-/** 最近一次已经播过交接的动物 id：内联菜单先换皮、随后 Rust 广播回来时用它去重，防止播两遍。 */
-let handoverPlayedFor: string | null = null;
-
-/** 把一张真实渲染帧按 1:1 冻到过场层上（抓新动物那一帧的空档里先顶住画面）。 */
-function freezeHandoverFrame(frame: HTMLCanvasElement): void {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = handoverCanvas.clientWidth || window.innerWidth;
-  const h = handoverCanvas.clientHeight || window.innerHeight;
-  const pw = Math.max(1, Math.round(w * dpr));
-  const ph = Math.max(1, Math.round(h * dpr));
-  if (handoverCanvas.width !== pw || handoverCanvas.height !== ph) {
-    handoverCanvas.width = pw;
-    handoverCanvas.height = ph;
-  }
-  const ctx = handoverCanvas.getContext('2d');
-  if (!ctx) return;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
-  ctx.drawImage(frame, 0, 0, w, h);
-}
-
-/**
- * 播放换动物交接过场：原来的动物离开、切换后的动物进来，
- * 画面不再重画，全部搬桌面上的真实渲染帧（3D 抓帧 / 2D 同源重绘）。
- * @param fromFrame 3D 模式下换皮**之前**抓到的旧动物真帧（2D 模式传 null）。
- */
-async function startHandover(
-  from: CatSkinConfig,
-  to: CatSkinConfig,
-  fromFrame: HTMLCanvasElement | null,
-): Promise<void> {
-  const use3d = active3d && Boolean(engine3d);
-  // 3D 抓不到旧动物真帧就宁可不播：直接换皮，也不要糊一只和桌面不一样的动物出来。
-  if (use3d && !fromFrame) return;
-
-  if (active3d) canvas3d.classList.add('hidden');
-  else canvas.classList.add('hidden');
-  handoverCanvas.classList.remove('hidden');
-
-  let toFrame: HTMLCanvasElement | null = null;
-  if (use3d && engine3d) {
-    // 引擎此时已经是新皮肤（底层 canvas 已隐藏），再抓一张新动物的真帧。
-    // 抓帧要等下一帧渲染，这期间先用旧帧冻住画面，避免闪一下空白。
-    if (fromFrame) freezeHandoverFrame(fromFrame);
-    toFrame = await engine3d.capturePetFrame();
-    if (!toFrame && active3d) {
-      // 兜底：个别环境下 display:none 的 canvas 抓不到帧，短暂放回底层再抓一次，
-      // 覆盖层仍冻着旧画面，这一帧的差异肉眼几乎看不出来。
-      canvas3d.classList.remove('hidden');
-      toFrame = await engine3d.capturePetFrame();
-      if (active3d) canvas3d.classList.add('hidden');
-    }
-    if (!toFrame) {
-      // 新动物抓帧失败：收掉覆盖层，把画面交回引擎。
-      handoverCanvas.classList.add('hidden');
-      if (active3d) canvas3d.classList.remove('hidden');
-      else canvas.classList.remove('hidden');
-      return;
-    }
-  }
-
-  getHandoverController().transitionTo(
-    to,
-    from,
-    use3d ? { fromFrame, toFrame } : undefined,
-  );
-}
-
-/** 两组皮肤之间是否值得播交接过场（专属形象走独立渲染，不参与）。 */
-function shouldHandoverBreed(fromId: string, toId: string): boolean {
-  if (!fromId || !toId || fromId === toId) return false;
-  return !isSpecialSkin(fromId) && !isSpecialSkin(toId);
-}
-
 async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
-  if (patch.renderMode === '3d' && hardwareWebglAvailable) {
+  if (patch.renderMode === '3d') {
     webgl3dUnavailable = false;
   }
-  // 换动物的关键顺序：画面上「离开的那只」必须趁引擎还是旧皮肤时抓，
-  // 一旦 syncMenuUI() 跑完引擎就换成新肤色了，再抓只会抓到新动物。
-  const prevBreedId = settings.catBreed;
-  const nextBreedId = patch.catBreed;
-  const breedChanged = Boolean(nextBreedId && shouldHandoverBreed(prevBreedId, nextBreedId));
-  const fromFrame =
-    breedChanged && active3d && engine3d ? await engine3d.capturePetFrame() : null;
-
   const seq = ++settingsPatchSeq;
   settings = { ...settings, ...patch };
   syncMenuUI();
-  if (breedChanged) {
-    const from = catList.find((c) => c.id === prevBreedId) ?? null;
-    const to = catList.find((c) => c.id === nextBreedId) ?? null;
-    if (from && to) {
-      // 先记下已播目标：紧接着 Rust 广播回来的同一笔设置不该再播一遍。
-      handoverPlayedFor = to.id;
-      void startHandover(from, to, fromFrame);
-    }
-  }
   const updated = await invoke<AppSettings>('update_settings', { patch: settings });
   if (seq !== settingsPatchSeq) return;
   settings = updated;
   syncMenuUI();
-}
-
-/**
- * 接收 Rust 广播回来的落盘设置（独立设置窗口 / 内联菜单回执都走这里）。
- * 换动物时同样先抓旧动物真帧再落设置——广播到达时引擎一般还停在旧皮肤上。
- */
-async function applyIncomingSettings(next: AppSettings): Promise<void> {
-  const prevLock = lastKnownLockState;
-  const prevRenderMode = settings.renderMode;
-  const prevBreedId = confirmedBreedId;
-  const nextBreedId = next.catBreed;
-  // 内联菜单那条路已经在本地换皮并播过过场，这里只同步数据。
-  const alreadyPlayed = Boolean(nextBreedId && handoverPlayedFor === nextBreedId);
-  if (alreadyPlayed) handoverPlayedFor = null;
-  const breedChanged = !alreadyPlayed && shouldHandoverBreed(prevBreedId, nextBreedId);
-  const fromFrame =
-    breedChanged && active3d && engine3d ? await engine3d.capturePetFrame() : null;
-
-  settings = next;
-  if (nextBreedId) confirmedBreedId = nextBreedId;
-  if (prevRenderMode === '2d' && settings.renderMode !== '2d' && hardwareWebglAvailable) {
-    webgl3dUnavailable = false;
-  }
-  lastKnownLockState = settings.clickThroughLocked;
-  syncMenuUI();
-  if (breedChanged) {
-    const from = catList.find((c) => c.id === prevBreedId) ?? null;
-    const to = catList.find((c) => c.id === nextBreedId) ?? null;
-    if (from && to) void startHandover(from, to, fromFrame);
-  }
-  if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
-    if (settings.clickThroughLocked) {
-      showUpdateToast(formatLockedToastText(false), {
-        showUnlock: true,
-        autoHideMs: 4200,
-        kind: 'transient',
-      });
-    } else {
-      showUpdateToast(
-        window.innerWidth < 260 ? '🔓' : `🔓 ${t('toast.unlocked')}`,
-        { autoHideMs: 2200, kind: 'transient' },
-      );
-    }
-  }
 }
 
 async function copyMcpConfig(): Promise<void> {
@@ -1768,7 +2192,7 @@ async function createDesktopShortcut(): Promise<void> {
       hint.textContent = t('menu.created_hint');
       hint.classList.add('copied');
       setTimeout(() => {
-        hint.textContent = 'DesktopPet';
+        hint.textContent = 'KuroCat';
         hint.classList.remove('copied');
       }, 1800);
     }
@@ -1820,6 +2244,37 @@ function saveAdminHintDismissed(): void {
   }
 }
 
+function isWaylandHintDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(WAYLAND_HINT_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveWaylandHintDismissed(): void {
+  try {
+    window.localStorage.setItem(WAYLAND_HINT_DISMISSED_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+}
+
 function showPendingUpdateToast(): boolean {
   if (
     updateBusy ||
@@ -1843,7 +2298,11 @@ function hideUpdateToast(restorePendingUpdate = false): void {
   }
   const prevKind = currentToastKind;
   currentToastKind = null;
-  if (restorePendingUpdate && (prevKind === 'transient' || prevKind === 'admin') && showPendingUpdateToast()) {
+  if (
+    restorePendingUpdate &&
+    (prevKind === 'transient' || prevKind === 'admin' || prevKind === 'wayland') &&
+    showPendingUpdateToast()
+  ) {
     return;
   }
   if (!updateToastEl.classList.contains('hidden')) {
@@ -1859,10 +2318,11 @@ function showUpdateToast(
     showInstall?: boolean;
     showUnlock?: boolean;
     showAdmin?: boolean;
+    adminLabel?: string;
     showOpen?: boolean;
     autoHideMs?: number;
     busy?: boolean;
-    kind?: 'update' | 'admin' | 'transient';
+    kind?: 'update' | 'admin' | 'wayland' | 'transient';
   } = {},
 ): void {
   if (toastAutoHideTimer !== null) {
@@ -1874,7 +2334,10 @@ function showUpdateToast(
   btnToastInstallEl.classList.toggle('hidden', !options.showInstall);
   btnToastInstallEl.disabled = Boolean(options.busy);
   btnToastUnlockEl.classList.toggle('hidden', !options.showUnlock);
-  btnToastAdminEl?.classList.toggle('hidden', !options.showAdmin);
+  if (btnToastAdminEl) {
+    btnToastAdminEl.textContent = options.adminLabel ?? t('toast.btn_admin');
+    btnToastAdminEl.classList.toggle('hidden', !options.showAdmin);
+  }
   btnToastOpenEl.classList.toggle('hidden', !options.showOpen);
   updateToastEl.classList.remove('hidden');
   void invoke('set_update_banner_open', { open: true });
@@ -1890,13 +2353,7 @@ function showUpdateToast(
 function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false): void {
   if (ev.info) {
     latestUpdateInfo = ev.info;
-    // The footer must always show the LOCAL version from Cargo.toml. The update
-    // payload's currentVersion is that same local value; guard it so no remote
-    // string can ever overwrite the displayed version with an upstream number.
-    const localVer = ev.info.currentVersion;
-    if (localVer && /^\d+\.\d+\.\d+$/.test(localVer)) {
-      appVersion = localVer;
-    }
+    appVersion = ev.info.currentVersion || appVersion;
   }
 
   switch (ev.stage) {
@@ -1909,36 +2366,20 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       updateBusy = false;
       if (latestUpdateInfo?.hasUpdate) {
         const ver = latestUpdateInfo.latestVersion;
-        const degraded = Boolean(latestUpdateInfo.checkDegraded);
         setUpdateHint(`⬆ v${ver}`, 'ready');
-        if (fromManual || dismissedVersion !== ver || degraded) {
-          showUpdateToast(
-            degraded
-              ? `⚠ 发现 v${ver}，自动更新接口受限，请前往发布页下载`
-              : formatAvailableUpdateText(ver),
-            {
-              showInstall: Boolean(latestUpdateInfo.downloadUrl),
-              showOpen: !latestUpdateInfo.downloadUrl,
-              autoHideMs: degraded ? 6500 : undefined,
-              kind: degraded ? 'transient' : 'update',
-            },
-          );
+        if (fromManual || dismissedVersion !== ver) {
+          showUpdateToast(formatAvailableUpdateText(ver), {
+            showInstall: Boolean(latestUpdateInfo.downloadUrl),
+            showOpen: !latestUpdateInfo.downloadUrl,
+            kind: 'update',
+          });
         }
       }
       break;
     case 'up_to_date':
       updateBusy = false;
-      if (ev.info?.checkDegraded) {
-        setUpdateHint('↗', 'default');
-        showUpdateToast(`⚠ ${ev.info.notesSummary || '自动检查暂不可用，可前往发布页查看'}`, {
-          showOpen: true,
-          autoHideMs: 5200,
-          kind: 'transient',
-        });
-      } else {
-        setUpdateHint(`✓ v${appVersion}`);
-        showUpdateToast(`✓ ${t('toast.up_to_date', { ver: appVersion })}`, { autoHideMs: 2600, kind: 'transient' });
-      }
+      setUpdateHint(`✓ v${appVersion}`);
+      showUpdateToast(`✓ ${t('toast.up_to_date', { ver: appVersion })}`, { autoHideMs: 2600, kind: 'transient' });
       break;
     case 'downloading':
     case 'verifying':
@@ -1947,22 +2388,15 @@ function handleUpdateProgressEvent(ev: UpdateProgressEvent, fromManual = false):
       setUpdateHint(t('menu.checking_short'), 'ready');
       showUpdateToast(`⏳ ${ev.message}`, { busy: true, kind: 'transient' });
       break;
-    case 'error': {
+    case 'error':
       updateBusy = false;
       setUpdateHint('⚠', 'error');
-      // Gitee may still answer 403/429 behind a proxy; never surface a raw status code.
-      // Never surface the raw status code as if the app itself were broken.
-      const blocked = /HTTP\s*(403|429)|Forbidden|rate\s*limit|服务器返回|接口受限/i.test(ev.message);
-      showUpdateToast(
-        blocked ? '⚠ 自动更新接口暂不可用，可打开发布页查看' : `⚠ ${ev.message}`,
-        {
-          showOpen: true,
-          autoHideMs: 5200,
-          kind: 'transient',
-        },
-      );
+      showUpdateToast(`⚠ ${ev.message}`, {
+        showOpen: true,
+        autoHideMs: 5200,
+        kind: 'transient',
+      });
       break;
-    }
   }
 }
 
@@ -2012,15 +2446,8 @@ async function triggerManualUpdateCheck(): Promise<void> {
 }
 
 async function bootstrap(): Promise<void> {
-  engine.start();
-
-  // Hide Windows-only desktop shortcut button on macOS
-  if (/Mac/i.test(navigator.platform) || /Macintosh/i.test(navigator.userAgent)) {
-    const shortcutBtn = document.getElementById('btn-desktop-shortcut');
-    if (shortcutBtn) shortcutBtn.style.display = 'none';
-  }
-
   try {
+    initFileEater();
     const [loadedSettings, loadedCats, loadedVer, resolvedLoc, loadedAdmin] = await Promise.all([
       invoke<AppSettings>('get_settings'),
       invoke<CatSkinConfig[]>('get_cats'),
@@ -2032,8 +2459,6 @@ async function bootstrap(): Promise<void> {
       })),
     ]);
     settings = loadedSettings;
-    // 启动时的磁盘设置不算一次「换动物」，先把确认基准对齐，避免误播过场。
-    confirmedBreedId = loadedSettings.catBreed;
     adminStatus = loadedAdmin;
     lastKnownLockState = settings.clickThroughLocked;
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {
@@ -2046,9 +2471,18 @@ async function bootstrap(): Promise<void> {
     if (resolvedLoc) {
       resolvedBackendLocale = resolvedLoc;
     }
+    await setActiveLocaleAsync(settings.language, resolvedBackendLocale);
+    onLocaleLoaded(() => {
+      syncMenuUI();
+    });
     syncMenuUI();
   } catch (err) {
     console.error('Failed to load settings or cats:', err);
+    await setActiveLocaleAsync(settings.language, resolvedBackendLocale);
+    onLocaleLoaded(() => {
+      syncMenuUI();
+    });
+    syncMenuUI();
   }
 
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
@@ -2068,13 +2502,21 @@ async function bootstrap(): Promise<void> {
 
   btnToastAdminEl?.addEventListener('click', (e) => {
     e.stopPropagation();
+    if (currentToastKind === 'wayland') {
+      void copyTextToClipboard(WAYLAND_INPUT_FIX_CMD).catch(() => {});
+      showUpdateToast(`✓ ${t('menu.copied_hint')}: ${WAYLAND_INPUT_FIX_CMD}`, {
+        autoHideMs: 4200,
+        kind: 'transient',
+      });
+      return;
+    }
     hideUpdateToast(false);
     void invoke('restart_as_admin');
   });
 
   btnToastOpenEl.addEventListener('click', (e) => {
     e.stopPropagation();
-    const url = latestUpdateInfo?.releaseUrl || DESKTOPPET_RELEASES_PAGE;
+    const url = latestUpdateInfo?.releaseUrl || 'https://github.com/qianyiai/KuroCat/releases/latest';
     void invoke('open_release_page', { url });
   });
 
@@ -2087,10 +2529,32 @@ async function bootstrap(): Promise<void> {
     } else if (currentToastKind === 'admin') {
       saveAdminHintDismissed();
       hideUpdateToast(true);
+    } else if (currentToastKind === 'wayland') {
+      saveWaylandHintDismissed();
+      hideUpdateToast(true);
     } else {
       hideUpdateToast(true);
     }
   });
+
+  // On Linux Wayland without readable `/dev/input/event*` (#178), show a one-time dismissible
+  // toast with a 1-click copyable fix command (`sudo usermod -aG input "$USER"`).
+  if (!isWindowsPlatform() && !isMacPlatform() && !isWaylandHintDismissed()) {
+    window.setTimeout(() => {
+      void invoke<{ linuxWaylandInputHint?: boolean }>('get_admin_status')
+        .then((st) => {
+          if (st?.linuxWaylandInputHint && !updateBusy && currentToastKind === null) {
+            showUpdateToast(`🐧 ${t('toast.wayland_input_hint')}`, {
+              showAdmin: true,
+              adminLabel: t('toast.wayland_copy_cmd'),
+              autoHideMs: 16000,
+              kind: 'wayland',
+            });
+          }
+        })
+        .catch(() => {});
+    }, 2200);
+  }
 
   window.addEventListener('resize', () => {
     if (
@@ -2103,23 +2567,34 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  if (isMacPlatform()) {
+    await listen<boolean>('kuro-trackpad-unavailable', (ev) => {
+      padUnavailable = ev.payload;
+      syncMenuUI();
+    });
+    padUnavailable = await invoke<boolean>('trackpad_unavailable').catch(() => false);
+    syncMenuUI();
+  }
+
+  bindInlineMenuSliderListeners = () => {
   if (scaleSliderEl) {
-    scaleSliderEl.addEventListener('pointerdown', () => {
+    const slider = scaleSliderEl;
+    slider.addEventListener('pointerdown', () => {
       sliderDragging = true;
     });
-    scaleSliderEl.addEventListener('input', () => {
+    slider.addEventListener('input', () => {
       sliderDragging = true;
-      const nextScale = Math.max(0.2, Math.min(1.5, Number(scaleSliderEl.value) / 100));
+      const nextScale = Math.max(0.2, Math.min(1.5, Number(slider.value) / 100));
       updateScaleSliderVisual(nextScale);
-      engine.setRenderScale(nextScale);
+      engine?.setRenderScale(nextScale);
     });
     const commitSliderScale = () => {
       sliderDragging = false;
-      const nextScale = Math.max(0.2, Math.min(1.5, Number(scaleSliderEl.value) / 100));
+      const nextScale = Math.max(0.2, Math.min(1.5, Number(slider.value) / 100));
       void applySettingsPatch({ scale: nextScale });
     };
-    scaleSliderEl.addEventListener('change', commitSliderScale);
-    scaleSliderEl.addEventListener('pointerup', () => {
+    slider.addEventListener('change', commitSliderScale);
+    slider.addEventListener('pointerup', () => {
       sliderDragging = false;
     });
   }
@@ -2134,23 +2609,24 @@ async function bootstrap(): Promise<void> {
   }
 
   if (opacitySliderEl) {
-    opacitySliderEl.addEventListener('pointerdown', () => {
+    const slider = opacitySliderEl;
+    slider.addEventListener('pointerdown', () => {
       opacitySliderDragging = true;
     });
-    opacitySliderEl.addEventListener('input', () => {
+    slider.addEventListener('input', () => {
       opacitySliderDragging = true;
-      const nextOpacity = Math.max(0.2, Math.min(1.0, Number(opacitySliderEl.value) / 100));
+      const nextOpacity = Math.max(0.2, Math.min(1.0, Number(slider.value) / 100));
       updateOpacitySliderVisual(nextOpacity);
       applyPetOpacity(nextOpacity);
       void invoke('preview_opacity', { opacity: nextOpacity }).catch(() => {});
     });
     const commitSliderOpacity = () => {
       opacitySliderDragging = false;
-      const nextOpacity = Math.max(0.2, Math.min(1.0, Number(opacitySliderEl.value) / 100));
+      const nextOpacity = Math.max(0.2, Math.min(1.0, Number(slider.value) / 100));
       void applySettingsPatch({ opacity: nextOpacity });
     };
-    opacitySliderEl.addEventListener('change', commitSliderOpacity);
-    opacitySliderEl.addEventListener('pointerup', () => {
+    slider.addEventListener('change', commitSliderOpacity);
+    slider.addEventListener('pointerup', () => {
       opacitySliderDragging = false;
     });
   }
@@ -2166,12 +2642,69 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  await listen<boolean>('kuro-render-visibility', (ev) => {
-    setRenderPaused(!ev.payload);
-  });
+  if (volumeSliderEl) {
+    const slider = volumeSliderEl;
+    slider.addEventListener('pointerdown', () => {
+      volumeSliderDragging = true;
+    });
+    slider.addEventListener('input', () => {
+      volumeSliderDragging = true;
+      const nextVol = Math.max(0, Math.min(1, Number(slider.value) / 100));
+      const nextMuted = nextVol <= 0.001;
+      updateVolumeSliderVisual(nextVol, nextMuted);
+      catAudio.setMasterVolume(nextVol);
+      catAudio.setMuted(nextMuted);
+    });
+    const commitSliderVolume = () => {
+      volumeSliderDragging = false;
+      const nextVol = Math.max(0, Math.min(1, Number(slider.value) / 100));
+      const nextMuted = nextVol <= 0.001;
+      void applySettingsPatch({ soundVolume: nextVol, soundMuted: nextMuted });
+    };
+    slider.addEventListener('change', commitSliderVolume);
+    slider.addEventListener('pointerup', () => {
+      volumeSliderDragging = false;
+    });
+  }
+
+  if (volumeValueEl) {
+    volumeValueEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      volumeSliderDragging = false;
+      const curVol = normalizeVolume(settings.soundVolume);
+      const currentlyMuted = Boolean(settings.soundMuted) || curVol <= 0.001;
+      const nextVol = currentlyMuted ? (curVol <= 0.001 ? 1.0 : curVol) : 1.0;
+      updateVolumeSliderVisual(nextVol, false);
+      catAudio.setMasterVolume(nextVol);
+      catAudio.setMuted(false);
+      void applySettingsPatch({ soundVolume: nextVol, soundMuted: false });
+    });
+  }
+  };
 
   await listen<AppSettings>('kuro-settings', (ev) => {
-    void applyIncomingSettings(ev.payload);
+    const prevLock = lastKnownLockState;
+    const prevRenderMode = settings.renderMode;
+    settings = ev.payload;
+    if (prevRenderMode === '2d' && settings.renderMode !== '2d') {
+      webgl3dUnavailable = false;
+    }
+    lastKnownLockState = settings.clickThroughLocked;
+    syncMenuUI();
+    if (prevLock !== null && prevLock !== settings.clickThroughLocked) {
+      if (settings.clickThroughLocked) {
+        showUpdateToast(formatLockedToastText(false), {
+          showUnlock: true,
+          autoHideMs: 4200,
+          kind: 'transient',
+        });
+      } else {
+        showUpdateToast(
+          window.innerWidth < 260 ? '🔓' : `🔓 ${t('toast.unlocked')}`,
+          { autoHideMs: 2200, kind: 'transient' },
+        );
+      }
+    }
   });
 
   await listen<CatSkinConfig[]>('kuro-cats', (ev) => {
@@ -2185,15 +2718,47 @@ async function bootstrap(): Promise<void> {
     void openTailPicker();
   });
 
+  await listen<{ action?: string; flavor?: string }>('kuro-treat-feed', (ev) => {
+    if (ev.payload?.action === 'stop') {
+      cleanupTreatModeDesktop(true);
+    } else {
+      startTreatModeDesktop(ev.payload?.flavor);
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!treatModeActive) return;
+    lastTreatDomMoveAt = performance.now();
+    lastTreatClientX = e.clientX;
+    lastTreatClientY = e.clientY;
+    getActiveTreatEngine()?.setTreatPointer(e.clientX, e.clientY, treatPointerDown);
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (!treatModeActive || e.button !== 0 || !treatPointerDown) return;
+    treatPointerDown = false;
+    getActiveTreatEngine()?.setTreatPointer(e.clientX, e.clientY, false);
+  });
+
   await listen<number>('kuro-scale-preview', (ev) => {
     if (typeof ev.payload === 'number' && Number.isFinite(ev.payload)) {
-      engine.setRenderScale(Math.max(0.2, Math.min(1.5, ev.payload)));
+      engine?.setRenderScale(Math.max(0.2, Math.min(1.5, ev.payload)));
     }
   });
 
   await listen<number>('kuro-opacity-preview', (ev) => {
     if (typeof ev.payload === 'number' && Number.isFinite(ev.payload)) {
       applyPetOpacity(ev.payload);
+    }
+  });
+
+  await listen<{ volume?: number; muted?: boolean }>('kuro-volume-preview', (ev) => {
+    if (!ev.payload) return;
+    if (typeof ev.payload.volume === 'number' && Number.isFinite(ev.payload.volume)) {
+      catAudio.setMasterVolume(normalizeVolume(ev.payload.volume));
+    }
+    if (typeof ev.payload.muted === 'boolean') {
+      catAudio.setMuted(ev.payload.muted);
     }
   });
 
@@ -2209,11 +2774,6 @@ async function bootstrap(): Promise<void> {
 
   window.addEventListener('resize', () => {
     if (tailPickerOpen) syncTailPickerBounds();
-    if (careQuickbarOpen) {
-      placeCareQuickbar(careQuickbarAnchorX ?? undefined, careQuickbarAnchorY ?? undefined);
-      syncCareQuickbarBounds();
-      requestAnimationFrame(() => syncWin7OverlayFn?.(false));
-    }
   });
   tailPickerBarEl.addEventListener('animationend', () => {
     if (!tailPickerOpen) return;
@@ -2230,14 +2790,56 @@ async function bootstrap(): Promise<void> {
   });
 
   let lastDragGlobalX: number | null = null;
+  let lastDragGlobalY: number | null = null;
   let dragInFlight = false;
   let nativeDragActive = false;
   let cancelPendingTapVsDrag: (() => void) | null = null;
-  /** 跳跃蓄力的松手回调：DOM mouseup 与全局 kuro-input mouseUp 都会调用，幂等 */
-  let finishJumpCharge: (() => void) | null = null;
+  let completePendingTapOnGlobalMouseUp: (() => void) | null = null;
+  let lastCatTapAt = 0;
+  let lastAgentMouseInputAt = 0;
+  let lastPointerClientX = -1;
+  let lastPointerClientY = -1;
+  let lastKbKeyHover = false;
+  let activeVirtualKeyVk: number | null = null;
+  let virtualKeyAutoReleaseTimer: number | null = null;
+  let lastVirtualKeyDownAt = 0;
+  let suppressGlobalLeftMouseUp = false;
+
+  const syncKeyboardHoverCursor = (overKey: boolean) => {
+    if (overKey === lastKbKeyHover) return;
+    lastKbKeyHover = overKey;
+    canvas.classList.toggle('kb-key-hover', overKey);
+    canvas3d.classList.toggle('kb-key-hover', overKey);
+  };
+
+  const hitTestClickableKey = (
+    clientX: number,
+    clientY: number,
+    altKey = false,
+  ): KeySpec | null => {
+    if (
+      privacyActive ||
+      treatModeActive ||
+      tailPickerOpen ||
+      nativeDragActive ||
+      dragInFlight ||
+      shouldUseGamepadNow()
+    ) {
+      return null;
+    }
+    if (settings.clickThroughLocked && !altOverride && !altKey) return null;
+    if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || clientX < 0 || clientY < 0) {
+      return null;
+    }
+    const hit =
+      active3d && engine3d
+        ? engine3d.hitTestKeyAtClientPoint(clientX, clientY)
+        : engine?.hitTestKeyAtClientPoint(clientX, clientY) ?? null;
+    return hit && hit.vkCodes.length > 0 ? hit : null;
+  };
 
   const computeKeySoundPan = (vk: number): number => {
-    const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
+    const kbLayout: KeyboardLayoutId = normalizeKeyboardLayout(settings.keyboardLayout);
     const spec = resolveKeyByVk(vk, kbLayout);
     if (!spec) return 0;
     const layout = getKeyboardLayout(kbLayout);
@@ -2246,20 +2848,74 @@ async function bootstrap(): Promise<void> {
     return (normX * 2 - 1) * 0.35;
   };
 
+  const releaseVirtualKey = (silent = false) => {
+    if (virtualKeyAutoReleaseTimer !== null) {
+      window.clearTimeout(virtualKeyAutoReleaseTimer);
+      virtualKeyAutoReleaseTimer = null;
+    }
+    const vk = activeVirtualKeyVk;
+    if (vk === null) return;
+    activeVirtualKeyVk = null;
+    if (!silent && settings.typingSoundEnabled) {
+      catAudio.playKeyUp(vk, computeKeySoundPan(vk));
+    }
+    if (active3d && engine3d) engine3d.onKeyUp(vk);
+    engine?.onKeyUp(vk);
+  };
+
+  const pressVirtualKey = (spec: KeySpec, autoReleaseMs?: number) => {
+    const vk = spec.vkCodes[0];
+    if (typeof vk !== 'number') return;
+    releaseVirtualKey(true);
+    activeVirtualKeyVk = vk;
+    lastVirtualKeyDownAt = performance.now();
+    agentCompanion.notifyRealUserInput();
+    if (settings.typingSoundEnabled) {
+      catAudio.playKeyDown(vk, computeKeySoundPan(vk));
+    }
+    if (active3d && engine3d) engine3d.onKeyDown(vk, false, true);
+    else engine?.onKeyDown(vk, false, true);
+    if (typeof autoReleaseMs === 'number' && autoReleaseMs > 0) {
+      virtualKeyAutoReleaseTimer = window.setTimeout(() => {
+        virtualKeyAutoReleaseTimer = null;
+        releaseVirtualKey(false);
+      }, autoReleaseMs);
+    }
+  };
+
+  const fireCatTap = (clientX: number, clientY: number) => {
+    const now = performance.now();
+    if (now - lastCatTapAt < 140) return;
+    lastCatTapAt = now;
+    const hitTag =
+      active3d && engine3d
+        ? engine3d.hitTestNameTagAtClientPoint(clientX, clientY)
+        : engine?.hitTestNameTagAtClientPoint(clientX, clientY) ?? false;
+    if (hitTag) {
+      if (active3d && engine3d) engine3d.callCatByName();
+      else engine?.callCatByName();
+      if (!privacyActive) {
+        syncPetInteractionToLive({ kind: 'callName' });
+      }
+      return;
+    }
+    const zone =
+      active3d && engine3d
+        ? engine3d.onCatTapAtClientPoint(clientX, clientY)
+        : engine?.onCatTapAtClientPoint(clientX, clientY) ?? null;
+    if (zone && !privacyActive) {
+      syncPetInteractionToLive({ kind: 'tap', zone });
+    }
+  };
+
   await listen<InputEvent>('kuro-input', (ev) => {
     const p = ev.payload;
     switch (p.kind) {
       case 'keyDown':
         agentCompanion.notifyRealUserInput();
-        // Typing semantics (default off): map the VK to a character and feed a
-        // rolling buffer so the companion can react to keyword phrases.
-        if (settings.companionTypingSemantics === true && !p.repeat && !privacyActive && !gameActive) {
-          const ch = vkToChar(p.vk);
-          if (ch) {
-            typingBuffer = (typingBuffer + ch).slice(-40);
-            companion.onTypingText(typingBuffer);
-          }
-          if (p.vk === 0x0d || p.vk === 0x20) typingBuffer = '';
+        if (treatModeActive && p.vk === 27) {
+          cleanupTreatModeDesktop(true);
+          break;
         }
         if (tailPickerOpen) {
           if (!p.repeat) {
@@ -2274,7 +2930,7 @@ async function bootstrap(): Promise<void> {
           catAudio.playKeyDown(p.vk, computeKeySoundPan(p.vk));
         }
         if (active3d && engine3d) engine3d.onKeyDown(p.vk, p.repeat);
-        else engine.onKeyDown(p.vk, p.repeat);
+        else engine?.onKeyDown(p.vk, p.repeat);
         break;
       case 'keyUp':
         if (!tailPickerOpen && settings.typingSoundEnabled) {
@@ -2282,71 +2938,154 @@ async function bootstrap(): Promise<void> {
         }
         if (active3d || tailPickerOpen) engine3d?.onKeyUp(p.vk);
         if (!active3d) {
-          engine.onKeyUp(p.vk);
+          engine?.onKeyUp(p.vk);
         }
         break;
+      case 'trackpad':
+        lastPadPoints = p.points;
+        if (active3d && engine3d) engine3d.onTrackpad(p.points);
+        else engine?.onTrackpad(p.points);
+        break;
       case 'mouseMove': {
+        const moveNow = performance.now();
+        if (moveNow - lastAgentMouseInputAt >= 180) {
+          lastAgentMouseInputAt = moveNow;
+          agentCompanion.notifyRealUserInput();
+        }
         if (canvas.classList.contains('pet-dragging') || canvas3d.classList.contains('pet-dragging')) {
+          const hasPx = Number.isFinite(p.x) && Number.isFinite(p.y);
+          const curX = hasPx ? p.x : p.nx;
+          const curY = hasPx ? p.y : p.ny;
           const prevX = lastDragGlobalX;
-          lastDragGlobalX = p.nx;
-          if (prevX !== null) {
-            const vx = (p.nx - prevX) * 68;
-            if (active3d && engine3d) engine3d.updateDragVelocity(vx);
-            else engine.updateDragVelocity(vx);
+          const prevY = lastDragGlobalY;
+          lastDragGlobalX = curX;
+          lastDragGlobalY = curY;
+          if (prevX !== null && prevY !== null) {
+            const vx = hasPx ? (curX - prevX) / 28 : (curX - prevX) * 68;
+            const vy = hasPx ? (curY - prevY) / 28 : (curY - prevY) * 40;
+            if (active3d && engine3d) engine3d.updateDragVelocity(vx, vy);
+            else engine?.updateDragVelocity(vx, vy);
+            if (!privacyActive) {
+              syncPetInteractionToLive({ kind: 'drag', active: true, vx, vy });
+            }
           }
         }
         if (active3d && engine3d) engine3d.onGlobalMouseMove(p.nx, p.ny);
-        else engine.onGlobalMouseMove(p.nx, p.ny);
+        else engine?.onGlobalMouseMove(p.nx, p.ny);
         break;
       }
       case 'mouseDown':
         agentCompanion.notifyRealUserInput();
+        if (
+          p.button === 'left' &&
+          hitTestClickableKey(lastPointerClientX, lastPointerClientY, altOverride) !== null
+        ) {
+          // Clicking KuroCat's own desktop keyboard triggers pure visual/audio key animation
+          // without hijacking the cat's left paw onto the desk mouse or double-playing mouse click SFX.
+          suppressGlobalLeftMouseUp = true;
+          break;
+        }
         if (settings.typingSoundEnabled) {
           catAudio.playMouseDown(p.button);
         }
-        if (active3d && engine3d) engine3d.onMouseDown(p.button);
-        else engine.onMouseDown(p.button);
+        if (active3d && engine3d) engine3d.onMouseDown(p.button, p.point);
+        else engine?.onMouseDown(p.button, p.point);
         break;
       case 'mouseUp':
         if (p.button === 'left') {
+          if (treatModeActive && treatPointerDown) {
+            treatPointerDown = false;
+            getActiveTreatEngine()?.setTreatPointer(lastTreatClientX, lastTreatClientY, false);
+          }
           resolveLinuxMouseUp?.();
-          cancelPendingTapVsDrag?.();
-          // 鼠标拖出透明窗口后 DOM mouseup 会丢失，靠 WH_MOUSE_LL 全局松手起跳
-          finishJumpCharge?.();
+          // IMPORTANT: Do NOT cancel pending tap here! The global OS hook delivers `mouseUp`
+          // BEFORE WebView2/WKWebView dispatches DOM `mouseup`, so cancelling killed every tap.
+          // Instead, disarm the drag hold timer and complete the tap if DOM `mouseup` is dropped.
+          completePendingTapOnGlobalMouseUp?.();
+          if (activeVirtualKeyVk !== null && virtualKeyAutoReleaseTimer === null) {
+            releaseVirtualKey(false);
+          }
+          if (suppressGlobalLeftMouseUp) {
+            suppressGlobalLeftMouseUp = false;
+            break;
+          }
         }
         if (settings.typingSoundEnabled) {
           catAudio.playMouseUp(p.button);
         }
         if (active3d && engine3d) engine3d.onMouseUp(p.button);
-        else engine.onMouseUp(p.button);
+        else engine?.onMouseUp(p.button);
         break;
       case 'mouseWheel':
-        if (active3d && engine3d) engine3d.onMouseWheel();
-        else engine.onMouseWheel();
+        agentCompanion.notifyRealUserInput();
+        if (active3d && engine3d) engine3d.onMouseWheel(p.delta);
+        else engine?.onMouseWheel(p.delta);
         break;
       case 'privacyTyping':
         if (active3d && engine3d) engine3d.onPrivacyTyping();
-        else engine.onPrivacyTyping();
+        else engine?.onPrivacyTyping();
         break;
     }
   });
 
+  await listen<{ stageId: number }>('kuro-handover-stage-cancelled', (ev) => {
+    document.documentElement.style.removeProperty('--pet-stage-w');
+    engine3d?.onDesktopStageCancelled(ev.payload.stageId);
+  });
+
+  await listen<number | null>('kuro-bubble-headroom-reset', (ev) => {
+    const nextEpoch = typeof ev.payload === 'number' && Number.isFinite(ev.payload) ? ev.payload : undefined;
+    resetBubbleHeadroomCss(nextEpoch);
+    engine?.resize();
+    engine3d?.resize();
+    scheduleAgentBubbleLayout();
+  });
+
   await listen<boolean>('kuro-privacy', (ev) => {
     privacyActive = Boolean(ev.payload);
-    engine.setPrivacyMode(privacyActive);
+    if (privacyActive) {
+      releaseVirtualKey(true);
+      syncKeyboardHoverCursor(false);
+      if (treatModeActive) {
+        cleanupTreatModeDesktop(true);
+      }
+    }
+    engine?.setPrivacyMode(privacyActive);
     engine3d?.setPrivacyMode(privacyActive);
     agentCompanion.setPrivacyMode(privacyActive);
   });
 
-  await listen<boolean>('kuro-battery-low', () => {
-    companion.onBatteryLow();
+  const cleanupTransientPetOverlays = () => {
+    releaseVirtualKey(true);
+    syncKeyboardHoverCursor(false);
+    if (treatModeActive) {
+      cleanupTreatModeDesktop(true);
+    }
+    if (tailPickerOpen) {
+      closeTailPicker();
+    }
+    if (menuEl && !menuEl.classList.contains('hidden')) {
+      closeContextMenu();
+    }
+  };
+
+  await listen<boolean>('kuro-pet-visibility', (ev) => {
+    if (!Boolean(ev.payload)) {
+      cleanupTransientPetOverlays();
+    }
+  });
+
+  await listen<boolean>('kuro-pause-guard', (ev) => {
+    if (Boolean(ev.payload)) {
+      cleanupTransientPetOverlays();
+    }
   });
 
   await listen<AgentCompanionEvent>('kuro-agent-event', (ev) => {
     agentCompanion.handleEvent(ev.payload);
   });
 
-  // CPU/memory samples from the Rust sampler.
+  // CPU/memory/network samples from the Rust sampler.
   await listen<SystemMetrics>('kuro-system-metrics', (ev) => {
     systemMonitor.handleSample(ev.payload);
   });
@@ -2356,33 +3095,45 @@ async function bootstrap(): Promise<void> {
     // Sampler unavailable — capsule stays hidden, pet just behaves normally.
   }
 
-  // Pet-care actions requested from the standalone menu window.
-  await listen<string>('kuro-pet-care-action', (ev) => {
-    const a = String(ev.payload || '');
-    if (isPetCareAction(a)) performPetCareAction(a);
-  });
-
-  // 提醒到点：菜单侧已把窗口移来中央，这里负责弹出大字并叫一声
-  await listen<{ text: string; time: string }>('kuro-reminder-fire', (ev) => {
-    showReminderAlert(ev.payload?.text || '时间到啦', ev.payload?.time || '');
-  });
-  // Standalone menu just opened — push the current care state right away.
-  await listen('kuro-pet-care-request', () => {
-    void emit('kuro-pet-care-state', getPetCareState()).catch(() => {});
+  await listen<PetInteractionEvent>('kuro-pet-interaction', (ev) => {
+    if (!ev.payload || privacyActive) return;
+    const target = active3d && engine3d ? engine3d : engine;
+    if (target) {
+      applyPetInteraction(target, Boolean(active3d && engine3d), ev.payload);
+    }
   });
 
   await listen<string>('kuro-peek-edge', (ev) => {
     const raw = ev.payload;
     const edge: PeekEdge = raw === 'left' || raw === 'right' ? raw : 'none';
-    engine.setPeekEdge(edge);
-    engine3d?.setPeekEdge(edge);
+    setAllPeekEdge(edge);
+    scheduleAgentBubbleLayout();
   });
 
   await listen<string>('kuro-peek-preview', (ev) => {
     const raw = ev.payload;
     const edge: PeekEdge = raw === 'left' || raw === 'right' ? raw : 'none';
-    engine.setPeekPreview(edge);
-    engine3d?.setPeekPreview(edge);
+    setAllPeekPreview(edge);
+  });
+
+  await listen<{ clientX?: number; clientY?: number }>('kuro-native-tap', (ev) => {
+    if (treatModeActive || tailPickerOpen || nativeDragActive || dragInFlight) return;
+    if (settings.clickThroughLocked && !altOverride) return;
+    const cx = Number(ev.payload?.clientX);
+    const cy = Number(ev.payload?.clientY);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+    // Wait briefly so any normal DOM mousedown/mouseup runs first; deduplicated cleanly.
+    window.setTimeout(() => {
+      if (treatModeActive || tailPickerOpen || nativeDragActive || dragInFlight) return;
+      if (settings.clickThroughLocked && !altOverride) return;
+      if (performance.now() - lastVirtualKeyDownAt < 380) return;
+      const keyHit = hitTestClickableKey(cx, cy, altOverride);
+      if (keyHit) {
+        pressVirtualKey(keyHit, 110);
+        return;
+      }
+      fireCatTap(cx, cy);
+    }, 32);
   });
 
   await listen<boolean>('kuro-native-drag', (ev) => {
@@ -2393,47 +3144,115 @@ async function bootstrap(): Promise<void> {
       // cancel any armed JS tap detector and enter scruff-lift + velocity sway seamlessly!
       cancelPendingTapVsDrag?.();
       lastDragGlobalX = null;
+      lastDragGlobalY = null;
       canvas.classList.add('pet-dragging');
       canvas3d.classList.add('pet-dragging');
-      engine.setPeekPreview('none');
-      engine3d?.setPeekPreview('none');
-      if (engine.getPeekEdge() !== 'none' || (engine3d?.getPeekEdge() ?? 'none') !== 'none') {
-        engine.setPeekEdge('none');
-        engine3d?.setPeekEdge('none');
+      setAllPeekPreview('none');
+      if (currentPeekEdge !== 'none' || (engine?.getPeekEdge() ?? 'none') !== 'none' || (engine3d?.getPeekEdge() ?? 'none') !== 'none') {
+        setAllPeekEdge('none');
+        scheduleAgentBubbleLayout();
       }
       if (active3d && engine3d) engine3d.setDragging(true);
-      else engine.setDragging(true);
+      else engine?.setDragging(true);
+      if (!privacyActive) syncPetInteractionToLive({ kind: 'drag', active: true });
     } else if (!dragInFlight) {
       lastDragGlobalX = null;
+      lastDragGlobalY = null;
       canvas.classList.remove('pet-dragging');
       canvas3d.classList.remove('pet-dragging');
-      engine.setDragging(false);
+      engine?.setDragging(false);
       engine3d?.setDragging(false);
-      engine.onMouseUp('left');
+      engine?.onMouseUp('left');
       engine3d?.onMouseUp('left');
+      syncPetInteractionToLive({ kind: 'drag', active: false });
+      scheduleAgentBubbleLayout();
     }
   });
 
   try {
-    gameActive = await invoke<boolean>('get_game_active');
+    const [activeGame, activeGpuEco] = await Promise.all([
+      invoke<boolean>('get_game_active'),
+      invoke<boolean>('get_gpu_eco_active').catch(() => false),
+    ]);
+    gameActive = Boolean(activeGame);
+    gpuEcoActive = Boolean(activeGpuEco) || gameActive;
     const wearNow = shouldWearHeadphonesNow();
-    engine.setGameActive(gameActive);
-    engine3d?.setGameActive(gameActive);
-    engine.setHeadphones(wearNow);
+    engine?.setGameActive(gameActive || gpuEcoActive);
+    engine3d?.setGameActive(gameActive || gpuEcoActive);
+    engine?.setHeadphones(wearNow);
     engine3d?.setHeadphones(wearNow);
+    scheduleAgentBubbleLayout();
   } catch {
     // non-Tauri or older backend
   }
 
-  await listen<{ active?: boolean; gameName?: string | null; needsAdmin?: boolean }>('kuro-game-active', (ev) => {
-    const prevGame = gameActive;
-    gameActive = Boolean(ev.payload?.active);
-    if (prevGame !== gameActive) companion.onFocusChanged(gameActive);
+  try {
+    tabletActive = await invoke<boolean>('get_tablet_active');
+    const useTablet = shouldUseTabletNow();
+    engine?.setTabletActive(useTablet);
+    engine3d?.setTabletActive(useTablet);
+  } catch {
+    // non-Tauri or older backend
+  }
+
+  await listen<{ active?: boolean; source?: string | null }>('kuro-tablet-active', (ev) => {
+    tabletActive = Boolean(ev.payload?.active);
+    const useTablet = shouldUseTabletNow();
+    engine?.setTabletActive(useTablet);
+    engine3d?.setTabletActive(useTablet);
+  });
+
+  try {
+    gamepadActive = await invoke<boolean>('get_gamepad_active');
+    const useGp = shouldUseGamepadNow();
+    engine?.setGamepadActive(useGp);
+    engine3d?.setGamepadActive(useGp);
     const wearNow = shouldWearHeadphonesNow();
-    engine.setGameActive(gameActive);
-    engine3d?.setGameActive(gameActive);
-    engine.setHeadphones(wearNow);
+    engine?.setHeadphones(wearNow);
     engine3d?.setHeadphones(wearNow);
+    scheduleAgentBubbleLayout();
+  } catch {
+    // non-Tauri or older backend
+  }
+
+  await listen<{
+    active?: boolean;
+    lx: number;
+    ly: number;
+    rx: number;
+    ry: number;
+    lt: number;
+    rt: number;
+    buttons: number;
+  }>('kuro-gamepad', (ev) => {
+    const p = ev.payload;
+    if (!p) return;
+    const prevActive = gamepadActive;
+    gamepadActive = Boolean(p.active);
+    if (gamepadActive !== prevActive) {
+      const useGp = shouldUseGamepadNow();
+      engine?.setGamepadActive(useGp);
+      engine3d?.setGamepadActive(useGp);
+      const wearNow = shouldWearHeadphonesNow();
+      engine?.setHeadphones(wearNow);
+      engine3d?.setHeadphones(wearNow);
+    }
+    if (shouldUseGamepadNow()) {
+      agentCompanion.notifyRealUserInput();
+      if (active3d && engine3d) engine3d.onGamepadState(p);
+      else engine?.onGamepadState(p);
+    }
+  });
+
+  await listen<{ active?: boolean; gameName?: string | null; needsAdmin?: boolean; gpuEco?: boolean }>('kuro-game-active', (ev) => {
+    gameActive = Boolean(ev.payload?.active);
+    gpuEcoActive = Boolean(ev.payload?.gpuEco) || gameActive;
+    const wearNow = shouldWearHeadphonesNow();
+    engine?.setGameActive(gameActive || gpuEcoActive);
+    engine3d?.setGameActive(gameActive || gpuEcoActive);
+    engine?.setHeadphones(wearNow);
+    engine3d?.setHeadphones(wearNow);
+    scheduleAgentBubbleLayout();
 
     if (
       isWindowsPlatform() &&
@@ -2453,11 +3272,78 @@ async function bootstrap(): Promise<void> {
   });
 
   let lastPetHover = false;
+  let lastBackendCursorAt = 0;
+  let prevInsideWindow = false;
+  let prevOverCat = false;
+  let prevAltOverride = false;
+  let prevNearLocalGaze = false;
   await listen<WindowCursorInfo>('kuro-cursor', (ev) => {
+    lastBackendCursorAt = performance.now();
     const c = ev.payload;
-    altOverride = Boolean(c.altOverride);
-    if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
-    else engine.onWindowCursor(c.relX, c.relY, c.overCat);
+    const nextAltOverride = Boolean(c.altOverride);
+    const altChanged = nextAltOverride !== prevAltOverride;
+    altOverride = nextAltOverride;
+
+    let handledInside = false;
+    if (c.insideWindow) {
+      const target = active3d && engine3d ? canvas3d : canvas;
+      const rect = target.getBoundingClientRect();
+      if (rect.width >= 4 && rect.height >= 4) {
+        handledInside = true;
+        const cx = rect.left + c.relX * rect.width;
+        const cy = rect.top + c.relY * rect.height;
+        lastPointerClientX = cx;
+        lastPointerClientY = cy;
+        if (treatModeActive && performance.now() - lastTreatDomMoveAt > 60) {
+          lastTreatClientX = cx;
+          lastTreatClientY = cy;
+          getActiveTreatEngine()?.setTreatPointer(cx, cy, treatPointerDown);
+        }
+        syncKeyboardHoverCursor(hitTestClickableKey(cx, cy, altOverride) !== null);
+        if (
+          active3d &&
+          engine3d &&
+          !privacyActive &&
+          !treatModeActive &&
+          !tailPickerOpen &&
+          !nativeDragActive &&
+          !dragInFlight
+        ) {
+          engine3d.onNameTagPointerMove(cx, cy);
+        }
+      }
+    }
+    if (!handledInside && (prevInsideWindow || lastPointerClientX !== -1 || lastPointerClientY !== -1)) {
+      lastPointerClientX = -1;
+      lastPointerClientY = -1;
+      syncKeyboardHoverCursor(false);
+      engine3d?.onNameTagPointerMove(-9999, -9999);
+    }
+
+    // In default 'screen' eye-gaze mode, `kuro-input` mouseMove already drives global eye gaze
+    // once the cursor is outside the pet's local-gaze blend halo (dist > 0.82). Skip redundant
+    // `onWindowCursor` calls & wakeRendering() while drafting/working far away from the pet (#152).
+    const nearLocalGaze = Math.hypot(c.relX - 0.5, c.relY - 0.42) <= 0.9;
+    const needsWindowCursor =
+      settings.eyeGazeMode === 'window' ||
+      c.insideWindow ||
+      prevInsideWindow ||
+      c.overCat ||
+      prevOverCat ||
+      nextAltOverride ||
+      altChanged ||
+      nearLocalGaze ||
+      prevNearLocalGaze;
+    if (needsWindowCursor) {
+      if (active3d && engine3d) engine3d.onWindowCursor(c.relX, c.relY, c.overCat);
+      else engine?.onWindowCursor(c.relX, c.relY, c.overCat);
+    }
+
+    prevInsideWindow = handledInside;
+    prevOverCat = Boolean(c.overCat);
+    prevAltOverride = nextAltOverride;
+    prevNearLocalGaze = nearLocalGaze;
+
     const interactive = !settings.clickThroughLocked || altOverride;
     const petHover = c.overCat && interactive;
     if (petHover !== lastPetHover) {
@@ -2465,26 +3351,82 @@ async function bootstrap(): Promise<void> {
       canvas.classList.toggle('pet-hover', petHover);
       canvas3d.classList.toggle('pet-hover', petHover);
     }
-    // The quick bar lives above the pet. Once the cursor leaves the animal
-    // (and is not resting on the bar itself), tuck the buttons away.
-    if (careQuickbarOpen) {
-      if (petHover) cancelCareQuickbarLeave();
-      else scheduleCareQuickbarLeave();
+  });
+
+  // Pure-Wayland / XWayland local pointer fallback: when backend global cursor polling
+  // (`kuro-cursor`) is silent for >500ms, keep eye tracking and hover petting responsive via DOM events.
+  if (!isWindowsPlatform() && !isMacPlatform()) {
+    window.addEventListener('mousemove', (e) => {
+      if (tailPickerOpen || performance.now() - lastBackendCursorAt < 500) return;
+      const target = active3d && engine3d ? canvas3d : canvas;
+      const rect = target.getBoundingClientRect();
+      if (rect.width < 4 || rect.height < 4) return;
+      const relX = (e.clientX - rect.left) / rect.width;
+      const relY = (e.clientY - rect.top) / rect.height;
+      const zone =
+        active3d && engine3d
+          ? engine3d.hitTestCatZoneAtClientPoint(e.clientX, e.clientY)
+          : engine?.hitTestCatZoneAtClientPoint(e.clientX, e.clientY) ?? null;
+      const interactive = !settings.clickThroughLocked || altOverride || e.altKey;
+      const overCat = interactive && zone !== null;
+      if (active3d && engine3d) engine3d.onWindowCursor(relX, relY, overCat);
+      else engine?.onWindowCursor(relX, relY, overCat);
+      if (overCat !== lastPetHover) {
+        lastPetHover = overCat;
+        canvas.classList.toggle('pet-hover', overCat);
+        canvas3d.classList.toggle('pet-hover', overCat);
+      }
+    });
+    window.addEventListener('mouseleave', () => {
+      if (performance.now() - lastBackendCursorAt < 500) return;
+      if (active3d && engine3d) engine3d.onWindowCursor(-1, -1, false);
+      else engine?.onWindowCursor(-1, -1, false);
+      if (lastPetHover) {
+        lastPetHover = false;
+        canvas.classList.remove('pet-hover');
+        canvas3d.classList.remove('pet-hover');
+      }
+    });
+  }
+
+  const handleCanvasMouseMove = (e: MouseEvent) => {
+    lastPointerClientX = e.clientX;
+    lastPointerClientY = e.clientY;
+    if (tailPickerOpen) {
+      const hit = engine?.hitTestKeyAtClientPoint(e.clientX, e.clientY) ?? null;
+      engine?.setTailPickerHover(hit ? hit.id : null);
+      canvas.classList.toggle('tail-key-hover', Boolean(hit));
+      syncKeyboardHoverCursor(false);
+      return;
     }
-  });
+    syncKeyboardHoverCursor(hitTestClickableKey(e.clientX, e.clientY, e.altKey) !== null);
+    if (
+      active3d &&
+      engine3d &&
+      !privacyActive &&
+      !treatModeActive &&
+      !nativeDragActive &&
+      !dragInFlight
+    ) {
+      engine3d.onNameTagPointerMove(e.clientX, e.clientY);
+    }
+  };
 
-  canvas.addEventListener('mousemove', (e) => {
-    if (!tailPickerOpen) return;
-    const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
-    engine.setTailPickerHover(hit ? hit.id : null);
-    canvas.classList.toggle('tail-key-hover', Boolean(hit));
-  });
+  const handleCanvasMouseLeave = () => {
+    lastPointerClientX = -1;
+    lastPointerClientY = -1;
+    syncKeyboardHoverCursor(false);
+    engine3d?.onNameTagPointerMove(-9999, -9999);
+    if (tailPickerOpen) {
+      engine?.setTailPickerHover(null);
+      canvas.classList.remove('tail-key-hover');
+    }
+  };
 
-  canvas.addEventListener('mouseleave', () => {
-    if (!tailPickerOpen) return;
-    engine.setTailPickerHover(null);
-    canvas.classList.remove('tail-key-hover');
-  });
+  canvas3dMouseMoveListener = handleCanvasMouseMove;
+  canvas3dMouseLeaveListener = handleCanvasMouseLeave;
+  canvas.addEventListener('mousemove', handleCanvasMouseMove);
+  canvas.addEventListener('mouseleave', handleCanvasMouseLeave);
 
   // Left-click: quick tap (< 4px / < 220ms) pokes nose/tail/chin/head; drag >= 4px enters scruffed drag mode!
   const usesNativeDrag = isWindowsPlatform() || isMacPlatform();
@@ -2509,23 +3451,29 @@ async function bootstrap(): Promise<void> {
 
   const runPetWindowDrag = async () => {
     if (dragInFlight) return;
+    releaseVirtualKey(true);
+    syncKeyboardHoverCursor(false);
+    engine3d?.cancelHandover();
     dragInFlight = true;
     lastDragGlobalX = null;
+    lastDragGlobalY = null;
     canvas.classList.add('pet-dragging');
     canvas3d.classList.add('pet-dragging');
     // Pulling from edge immediately pops out of peek mode into scruffed drag for BOTH cats and dafeiyu!
     // Let backend `start_pet_drag` (Win/macOS) or `wait_linux_drag_end` (Linux X11) atomically read & clear
     // `state.peek_edge` so `pulled_from_edge` suppression has zero IPC race conditions.
     const wasPeeking =
-      engine.getPeekEdge() !== 'none' || (engine3d?.getPeekEdge() ?? 'none') !== 'none';
-    engine.setPeekPreview('none');
-    engine3d?.setPeekPreview('none');
+      currentPeekEdge !== 'none' ||
+      (engine?.getPeekEdge() ?? 'none') !== 'none' ||
+      (engine3d?.getPeekEdge() ?? 'none') !== 'none';
+    setAllPeekPreview('none');
     if (wasPeeking) {
-      engine.setPeekEdge('none');
-      engine3d?.setPeekEdge('none');
+      setAllPeekEdge('none');
+      scheduleAgentBubbleLayout();
     }
     if (active3d && engine3d) engine3d.setDragging(true);
-    else engine.setDragging(true);
+    else engine?.setDragging(true);
+    if (!privacyActive) syncPetInteractionToLive({ kind: 'drag', active: true });
     let usedFallbackDrag = false;
     try {
       if (usesNativeDrag) {
@@ -2559,23 +3507,26 @@ async function bootstrap(): Promise<void> {
     } finally {
       dragInFlight = false;
       lastDragGlobalX = null;
+      lastDragGlobalY = null;
       canvas.classList.remove('pet-dragging');
       canvas3d.classList.remove('pet-dragging');
-      engine.setDragging(false);
+      engine?.setDragging(false);
       engine3d?.setDragging(false);
-      engine.onMouseUp('left');
+      engine?.onMouseUp('left');
       engine3d?.onMouseUp('left');
+      syncPetInteractionToLive({ kind: 'drag', active: false });
       if (usedFallbackDrag) {
         void invoke('set_dragging', { dragging: false });
       }
       void invoke<string>('sync_peek_edge_after_drag')
         .then((raw) => {
           const edge: PeekEdge = raw === 'left' || raw === 'right' ? raw : 'none';
-          engine.setPeekEdge(edge);
-          engine3d?.setPeekEdge(edge);
+          setAllPeekEdge(edge);
+          scheduleAgentBubbleLayout();
           return invoke('save_window_pos');
         })
         .catch(() => {
+          scheduleAgentBubbleLayout();
           void invoke('save_window_pos').catch(() => {});
         });
     }
@@ -2584,9 +3535,18 @@ async function bootstrap(): Promise<void> {
   const handleCanvasMouseDown = async (e: MouseEvent) => {
     if (e.button !== 0) return;
     closeContextMenu();
-    closeCareQuickbar();
+    if (treatModeActive) {
+      e.preventDefault();
+      e.stopPropagation();
+      treatPointerDown = true;
+      lastTreatDomMoveAt = performance.now();
+      lastTreatClientX = e.clientX;
+      lastTreatClientY = e.clientY;
+      getActiveTreatEngine()?.setTreatPointer(e.clientX, e.clientY, true);
+      return;
+    }
     if (tailPickerOpen) {
-      const hit = engine.hitTestKeyAtClientPoint(e.clientX, e.clientY);
+      const hit = engine?.hitTestKeyAtClientPoint(e.clientX, e.clientY) ?? null;
       if (hit) {
         e.preventDefault();
         e.stopPropagation();
@@ -2601,44 +3561,156 @@ async function bootstrap(): Promise<void> {
     const downY = e.clientY;
     const downAt = performance.now();
 
-    // On Linux, startDragging() must fire synchronously inside mousedown,
-    // so only intercept direct taps on the crisp nose/tail hotspots; everywhere else drags immediately.
-    if (!usesNativeDrag) {
-      const zone =
-        active3d && engine3d
-          ? engine3d.hitTestCatZoneAtClientPoint(downX, downY)
-          : engine.hitTestCatZoneAtClientPoint(downX, downY);
-      if (zone === 'nose' || zone === 'tail') {
-        if (active3d && engine3d) engine3d.onCatTapAtClientPoint(downX, downY);
-        else engine.onCatTapAtClientPoint(downX, downY);
-        openCareQuickbar(downX, downY);
-        return;
-      }
-      await runPetWindowDrag();
+    // Direct desktop keyboard click: animates keycap depression, paw/tail strike, bubble & typing SFX
+    // without injecting any real OS keystroke! Moving >= 6px seamlessly transitions into pet drag.
+    const clickedKey = hitTestClickableKey(downX, downY, e.altKey);
+    if (clickedKey) {
+      e.preventDefault();
+      pressVirtualKey(clickedKey);
+      const DRAG_THRESHOLD_PX = 6;
+      let settled = false;
+      const cleanupKeyClick = () => {
+        window.removeEventListener('mousemove', onKeyMove);
+        window.removeEventListener('mouseup', onKeyUp);
+        if (cancelPendingTapVsDrag === onKeyCancel) cancelPendingTapVsDrag = null;
+        if (completePendingTapOnGlobalMouseUp === onKeyGlobalUp) {
+          completePendingTapOnGlobalMouseUp = null;
+        }
+      };
+      const onKeyMove = (ev: MouseEvent) => {
+        if (settled) return;
+        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) >= DRAG_THRESHOLD_PX) {
+          settled = true;
+          cleanupKeyClick();
+          releaseVirtualKey(true);
+          if (!nativeDragActive) void runPetWindowDrag();
+        }
+      };
+      const onKeyUp = () => {
+        if (settled) return;
+        settled = true;
+        cleanupKeyClick();
+        releaseVirtualKey(false);
+      };
+      const onKeyGlobalUp = () => {
+        if (settled) return;
+        settled = true;
+        cleanupKeyClick();
+        releaseVirtualKey(false);
+      };
+      const onKeyCancel = () => {
+        if (settled) return;
+        settled = true;
+        cleanupKeyClick();
+        releaseVirtualKey(true);
+      };
+      cancelPendingTapVsDrag?.();
+      cancelPendingTapVsDrag = onKeyCancel;
+      completePendingTapOnGlobalMouseUp = onKeyGlobalUp;
+      window.addEventListener('mousemove', onKeyMove);
+      window.addEventListener('mouseup', onKeyUp);
       return;
     }
 
-    // On Windows & macOS (native 120Hz start_pet_drag), separate Tap / Jump / Scruff Drag
-    // purely by DOM mousemove direction.
-    //
-    // 2026-11-28 修正「跳跃不好触发」：
-    //  1. 移除「按住 220ms 就启动窗口拖动」的抢占式定时器 —— 它会把停顿后再下拖、
-    //     慢速下拖直接判成移动窗口，是跳跃难触发的主因。
-    //  2. 只要鼠标产生向下净位移就锁定为跳跃蓄力，不再要求方向比例。
-    //  3. 松手必跳：DOM mouseup 与 kuro-input 全局 mouseUp 双保险。
-    const DRAG_THRESHOLD_PX = 4;
-    const TAP_MAX_MS = 220;
-    // 跳跃：只要鼠标往下拖就锁定蓄力，松手必跳。
-    const JUMP_TRIGGER_PX = 3;  // 3px 向下位移即触发（原 9px 太钝）
-    const JUMP_FULL_PX = 84;    // 向下拖到 84px 蓄满
-    const JUMP_HOLD_MS = 850;   // 按住不动也能靠时长蓄满（鼠标可能拖出透明窗口）
+    // On Linux, startDragging() fires immediately on mousedown outside the crisp nose/tail hotspots;
+    // on nose/tail we still detect >= 6px movement so dragging from the face works while a quick tap boops/pokes!
+    if (!usesNativeDrag) {
+      const hitTag =
+        active3d && engine3d
+          ? engine3d.hitTestNameTagAtClientPoint(downX, downY)
+          : engine?.hitTestNameTagAtClientPoint(downX, downY) ?? false;
+      const zone =
+        active3d && engine3d
+          ? engine3d.hitTestCatZoneAtClientPoint(downX, downY)
+          : engine?.hitTestCatZoneAtClientPoint(downX, downY) ?? null;
+      if (!hitTag && zone !== 'nose' && zone !== 'tail') {
+        await runPetWindowDrag();
+        return;
+      }
+      const DRAG_THRESHOLD_PX = 6;
+      const TAP_MAX_MS = 320;
+      let settled = false;
+      let globalUpFallbackTimer: number | null = null;
+      const cleanupLinux = () => {
+        window.removeEventListener('mousemove', onLinuxMove);
+        window.removeEventListener('mouseup', onLinuxUp);
+        if (globalUpFallbackTimer !== null) {
+          window.clearTimeout(globalUpFallbackTimer);
+          globalUpFallbackTimer = null;
+        }
+        if (cancelPendingTapVsDrag === onLinuxCancel) cancelPendingTapVsDrag = null;
+        if (completePendingTapOnGlobalMouseUp === onLinuxGlobalUp) {
+          completePendingTapOnGlobalMouseUp = null;
+        }
+      };
+      const onLinuxMove = (ev: MouseEvent) => {
+        if (settled) return;
+        if (Math.hypot(ev.clientX - downX, ev.clientY - downY) >= DRAG_THRESHOLD_PX) {
+          settled = true;
+          cleanupLinux();
+          void runPetWindowDrag();
+        }
+      };
+      const onLinuxUp = (ev: MouseEvent) => {
+        if (settled) return;
+        settled = true;
+        cleanupLinux();
+        const dt = performance.now() - downAt;
+        const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
+        if (dist < DRAG_THRESHOLD_PX && dt <= TAP_MAX_MS) {
+          fireCatTap(downX, downY);
+        }
+      };
+      const onLinuxGlobalUp = () => {
+        if (settled || globalUpFallbackTimer !== null) return;
+        const dt = performance.now() - downAt;
+        globalUpFallbackTimer = window.setTimeout(() => {
+          globalUpFallbackTimer = null;
+          if (settled) return;
+          settled = true;
+          cleanupLinux();
+          if (!nativeDragActive && !dragInFlight && dt <= TAP_MAX_MS) {
+            fireCatTap(downX, downY);
+          }
+        }, 28);
+      };
+      const onLinuxCancel = () => {
+        if (settled) return;
+        settled = true;
+        cleanupLinux();
+      };
+      cancelPendingTapVsDrag?.();
+      cancelPendingTapVsDrag = onLinuxCancel;
+      completePendingTapOnGlobalMouseUp = onLinuxGlobalUp;
+      window.addEventListener('mousemove', onLinuxMove);
+      window.addEventListener('mouseup', onLinuxUp);
+      return;
+    }
+
+    // On Windows & macOS (native 120Hz start_pet_drag), wait up to 6px movement or 320ms hold
+    // to cleanly separate Tap (boop nose/head or poke tail) vs Scruff Drag!
+    const DRAG_THRESHOLD_PX = 6;
+    const TAP_MAX_MS = 320;
     let settled = false;
+    let holdTimer: number | null = null;
+    let globalUpFallbackTimer: number | null = null;
 
     const cleanup = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (globalUpFallbackTimer !== null) {
+        window.clearTimeout(globalUpFallbackTimer);
+        globalUpFallbackTimer = null;
+      }
       if (cancelPendingTapVsDrag === onCancel) {
         cancelPendingTapVsDrag = null;
+      }
+      if (completePendingTapOnGlobalMouseUp === onGlobalUp) {
+        completePendingTapOnGlobalMouseUp = null;
       }
     };
 
@@ -2650,95 +3722,9 @@ async function bootstrap(): Promise<void> {
       void runPetWindowDrag();
     };
 
-    /**
-     * 按住往下拖 = 蓄力。这里刻意不调用 runPetWindowDrag()：原生窗口拖动一旦
-     * 启动就由 Rust 120Hz 循环接管，JS 再也收不到后续手势。
-     * 蓄力进度取「拖曳距离」与「按住时长」的较大值，因此鼠标拖出透明窗口、
-     * DOM mousemove 中断时仍能继续蓄力；松手由 kuro-input 全局 mouseUp 兜底。
-     */
-    const beginJumpCharge = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (nativeDragActive || dragInFlight) return;
-
-      const chargeStart = performance.now();
-      let maxDragY = downY + JUMP_TRIGGER_PX;
-      let raf = 0;
-      let done = false;
-      engine.beginJumpCharge();
-      engine3d?.beginJumpCharge();
-
-      const pushCharge = () => {
-        const dragAmt = Math.min(1, Math.max(0, (maxDragY - downY - JUMP_TRIGGER_PX) / (JUMP_FULL_PX - JUMP_TRIGGER_PX)));
-        const holdAmt = Math.min(1, Math.max(0, (performance.now() - chargeStart) / JUMP_HOLD_MS));
-        const amt = Math.max(dragAmt, holdAmt * 0.96);
-        engine.setJumpCharge(amt);
-        engine3d?.setJumpCharge(amt);
-      };
-
-      const removeChargeListeners = () => {
-        window.removeEventListener('mousemove', onChargeMove);
-        window.removeEventListener('mouseup', finish);
-        window.removeEventListener('blur', onChargeBlur);
-        window.removeEventListener('contextmenu', onChargeBlur);
-      };
-
-      const finish = () => {
-        if (done) return;
-        done = true;
-        window.cancelAnimationFrame(raf);
-        finishJumpCharge = null;
-        removeChargeListeners();
-        pushCharge();
-        engine.releaseJump();
-        engine3d?.releaseJump();
-      };
-      finishJumpCharge = finish;
-
-      const onChargeBlur = () => {
-        if (done) return;
-        done = true;
-        window.cancelAnimationFrame(raf);
-        finishJumpCharge = null;
-        removeChargeListeners();
-        // 失焦 / 右键菜单：柔和收势，不做突兀回位
-        engine.cancelJump();
-        engine3d?.cancelJump();
-      };
-
-      const onChargeMove = (ev: MouseEvent) => {
-        if (ev.clientY > maxDragY) maxDragY = ev.clientY;
-        pushCharge();
-      };
-
-      const tick = () => {
-        if (done) return;
-        pushCharge();
-        raf = window.requestAnimationFrame(tick);
-      };
-
-      window.addEventListener('mousemove', onChargeMove);
-      window.addEventListener('mouseup', finish);
-      window.addEventListener('blur', onChargeBlur);
-      window.addEventListener('contextmenu', onChargeBlur);
-      tick();
-    };
-
     const onMove = (ev: MouseEvent) => {
-      const dx = ev.clientX - downX;
-      const dy = ev.clientY - downY;
-      const dist = Math.hypot(dx, dy);
-      // 1) 只要产生向下净位移 → 锁定蓄力跳跃。斜着往下拖同样算，
-      //    不再要求「向下必须明显大于横向」的比例，也不再被定时器抢跑。
-      if (dy >= JUMP_TRIGGER_PX) {
-        beginJumpCharge();
-        return;
-      }
-      // 2) 其余方向的拖动 → 走原有的窗口拖动，保持旧手感
-      if (dist >= DRAG_THRESHOLD_PX) {
+      if (Math.hypot(ev.clientX - downX, ev.clientY - downY) >= DRAG_THRESHOLD_PX) {
         beginDrag();
-        return;
       }
     };
 
@@ -2748,30 +3734,30 @@ async function bootstrap(): Promise<void> {
       cleanup();
       if (nativeDragActive) return;
       const dt = performance.now() - downAt;
-      const dx = ev.clientX - downX;
-      const dy = ev.clientY - downY;
-      const dist = Math.hypot(dx, dy);
-      // 兜底：某些帧的 mousemove 可能被吞掉，但松手时已出现向下位移，
-      // 仍给一个最小力度的小跳，保证「往下拖就跳」不漏，且不弹照顾快捷栏。
-      if (dy >= JUMP_TRIGGER_PX && dt <= 1200) {
-        engine.beginJumpCharge();
-        engine3d?.beginJumpCharge();
-        engine.setJumpCharge(0.22);
-        engine3d?.setJumpCharge(0.22);
-        engine.releaseJump();
-        engine3d?.releaseJump();
-        return;
-      }
+      const dist = Math.hypot(ev.clientX - downX, ev.clientY - downY);
       if (dist < DRAG_THRESHOLD_PX && dt <= TAP_MAX_MS) {
-        const zone =
-          active3d && engine3d
-            ? engine3d.onCatTapAtClientPoint(downX, downY)
-            : engine.onCatTapAtClientPoint(downX, downY);
-        if (zone) {
-          companion.recordInteraction('pet');
-          openCareQuickbar(downX, downY);
-        }
+        fireCatTap(downX, downY);
       }
+    };
+
+    const onGlobalUp = () => {
+      if (settled) return;
+      // Left button is already released at OS level: disarm drag hold immediately!
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+      if (globalUpFallbackTimer !== null) return;
+      const dt = performance.now() - downAt;
+      globalUpFallbackTimer = window.setTimeout(() => {
+        globalUpFallbackTimer = null;
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (!nativeDragActive && !dragInFlight && dt <= TAP_MAX_MS) {
+          fireCatTap(downX, downY);
+        }
+      }, 28);
     };
 
     const onCancel = () => {
@@ -2782,10 +3768,10 @@ async function bootstrap(): Promise<void> {
 
     cancelPendingTapVsDrag?.();
     cancelPendingTapVsDrag = onCancel;
+    completePendingTapOnGlobalMouseUp = onGlobalUp;
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-    // 不再设 220ms 抢占式 beginDrag 定时器：方向完全由 mousemove / mouseup 判定，
-    // 慢速下拖、停顿后再下拖都不会被误判成「移动窗口」，松手必跳。
+    holdTimer = window.setTimeout(beginDrag, TAP_MAX_MS);
   };
   canvas3dMouseDownListener = handleCanvasMouseDown;
   canvas.addEventListener('mousedown', handleCanvasMouseDown);
@@ -2793,7 +3779,10 @@ async function bootstrap(): Promise<void> {
   // Right-click opens sleek dark glass settings menu (both 2D & 3D canvases!)
   const handleCanvasContextMenu = (e: MouseEvent) => {
     e.preventDefault();
-    closeCareQuickbar();
+    if (treatModeActive) {
+      cleanupTreatModeDesktop(true);
+      return;
+    }
     if (tailPickerSaving) return;
     if (tailPickerOpen) {
       closeTailPicker();
@@ -2804,9 +3793,9 @@ async function bootstrap(): Promise<void> {
   canvas3dContextMenuListener = handleCanvasContextMenu;
   canvas.addEventListener('contextmenu', handleCanvasContextMenu);
   const handleCanvasDblClick = () => {
-    if (engine.getPeekEdge() !== 'none' || (engine3d?.getPeekEdge() ?? 'none') !== 'none') {
-      engine.setPeekEdge('none');
-      engine3d?.setPeekEdge('none');
+    if (currentPeekEdge !== 'none' || (engine?.getPeekEdge() ?? 'none') !== 'none' || (engine3d?.getPeekEdge() ?? 'none') !== 'none') {
+      setAllPeekEdge('none');
+      scheduleAgentBubbleLayout();
       void invoke('set_peek_edge', { edge: 'none' }).catch(() => {});
     }
   };
@@ -2814,20 +3803,174 @@ async function bootstrap(): Promise<void> {
   canvas.addEventListener('dblclick', handleCanvasDblClick);
   bindCanvas3dListeners(canvas3d);
 
+  // Cross-platform browser accelerator blocker (macOS WKWebView & Linux WebKitGTK lack Windows SetAreBrowserAcceleratorKeysEnabled)
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (tailPickerOpen) return;
+      const k = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const isReload = e.key === 'F5' || (mod && k === 'r');
+      const isBrowserChrome = mod && (k === 'p' || k === 'f' || k === 'g' || k === '+' || k === '-' || k === '=' || k === '0');
+      const isHistoryNav = e.altKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+      if (isReload || isBrowserChrome || isHistoryNav) {
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+
   // Side menu window auto-closes on its own focus loss; do NOT close on main blur (clicking the menu blurs main!)
   window.addEventListener('keydown', (e) => {
     if (tailPickerOpen) {
       // Enter and Space can be selected without activating the focused toolbar button.
       e.preventDefault();
-    } else if (e.key === 'Escape') {
-      closeContextMenu();
-      closeCareQuickbar();
+    } else if (
+      e.key === 'Escape' &&
+      !e.isComposing &&
+      !nameTagComposing &&
+      document.activeElement !== nameTagInputEl
+    ) {
+      if (treatModeActive) {
+        cleanupTreatModeDesktop(true);
+      } else {
+        closeContextMenu();
+      }
     }
   });
 
-  menuEl.addEventListener('click', (e) => {
+  const commitFallbackNameTagInput = (immediate: boolean) => {
+    if (!nameTagInputEl) return;
+    if (nameTagClearBtnEl) {
+      nameTagClearBtnEl.classList.toggle('hidden', nameTagInputEl.value.trim().length === 0);
+    }
+    if (nameTagDebounceTimer !== null) {
+      window.clearTimeout(nameTagDebounceTimer);
+      nameTagDebounceTimer = null;
+    }
+    const flush = () => {
+      nameTagDebounceTimer = null;
+      if (!nameTagInputEl) return;
+      const curId = (settings.catBreed || 'black').trim();
+      if (isSpecial2DBreed(curId)) return;
+      const activeCat = catList.find((c) => c.id === curId) ?? catList[0];
+      const curEntry = resolveCatNameTagEntry(
+        curId,
+        settings.catNameTags,
+        activeCat?.name,
+        activeCat?.builtin !== false,
+      );
+      const clean = sanitizeTagName(nameTagInputEl.value);
+      if (clean === curEntry.name) {
+        return;
+      }
+      const curCollar =
+        settings.collarColor === 'red' ||
+        settings.collarColor === 'blue' ||
+        settings.collarColor === 'pink' ||
+        settings.collarColor === 'green'
+          ? settings.collarColor
+          : 'none';
+      const patch: Partial<AppSettings> = {
+        catNameTags: {
+          ...(settings.catNameTags ?? {}),
+          [curId]: { ...curEntry, name: clean },
+        },
+      };
+      if (clean.length > 0 && curCollar === 'none') {
+        patch.collarColor = 'red';
+      }
+      void applySettingsPatch(patch);
+    };
+    if (immediate) {
+      flush();
+    } else {
+      nameTagDebounceTimer = window.setTimeout(flush, 90);
+    }
+  };
+
+  bindInlineMenuActionListeners = () => {
+  nameTagSwitch?.addEventListener('change', () => {
+    const id = settings.catBreed || 'black';
+    const cat = catList.find((c) => c.id === id);
+    const entry = resolveCatNameTagEntry(id, settings.catNameTags, cat?.name, cat?.builtin !== false);
+    void applySettingsPatch({
+      catNameTags: { ...settings.catNameTags, [id]: { ...entry, hidden: !nameTagSwitch?.checked } },
+    });
+  });
+
+  if (nameTagInputEl) {
+    const input = nameTagInputEl;
+    input.addEventListener('compositionstart', () => {
+      nameTagComposing = true;
+    });
+    input.addEventListener('compositionend', () => {
+      nameTagComposing = false;
+      commitFallbackNameTagInput(true);
+    });
+    input.addEventListener('input', () => {
+      if (nameTagComposing) {
+        if (nameTagClearBtnEl) {
+          nameTagClearBtnEl.classList.toggle('hidden', input.value.trim().length === 0);
+        }
+        return;
+      }
+      commitFallbackNameTagInput(false);
+    });
+    input.addEventListener('blur', () => {
+      if (nameTagComposing) return;
+      const clean = sanitizeTagName(input.value);
+      input.value = clean;
+      commitFallbackNameTagInput(true);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && !nameTagComposing) {
+        e.preventDefault();
+        const clean = sanitizeTagName(input.value);
+        input.value = clean;
+        commitFallbackNameTagInput(true);
+        input.blur();
+      } else if (e.key === 'Escape') {
+        e.stopPropagation();
+        if (!e.isComposing && !nameTagComposing) {
+          input.blur();
+        }
+      }
+    });
+  }
+
+  if (nameTagClearBtnEl) {
+    nameTagClearBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (nameTagDebounceTimer !== null) {
+        window.clearTimeout(nameTagDebounceTimer);
+        nameTagDebounceTimer = null;
+      }
+      nameTagComposing = false;
+      if (nameTagInputEl) {
+        nameTagInputEl.value = '';
+      }
+      const curId = (settings.catBreed || 'black').trim();
+      if (isSpecial2DBreed(curId)) return;
+      const activeCat = catList.find((c) => c.id === curId) ?? catList[0];
+      const curEntry = resolveCatNameTagEntry(
+        curId,
+        settings.catNameTags,
+        activeCat?.name,
+        activeCat?.builtin !== false,
+      );
+      void applySettingsPatch({
+        catNameTags: {
+          ...(settings.catNameTags ?? {}),
+          [curId]: { ...curEntry, name: '' },
+        },
+      });
+    });
+  }
+
+  menuEl?.addEventListener('click', (e) => {
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-scale], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-kbtheme], [data-tailmode], [data-fpscap], [data-lang]',
+      '[data-action], [data-scale], [data-breed], [data-rendermode], [data-collar], [data-tagmat], [data-headphonemode], [data-tabletmode], [data-gamepadmode], [data-eyegazemode], [data-kblayout], [data-kborient], [data-pointer], [data-finish], [data-tailmode], [data-fpscap], [data-lang]',
     );
     if (!target) return;
 
@@ -2849,6 +3992,24 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    const tabletAttr = target.dataset.tabletmode;
+    if (tabletAttr === 'auto' || tabletAttr === 'mouse' || tabletAttr === 'tablet') {
+      void applySettingsPatch({ tabletMode: tabletAttr });
+      return;
+    }
+
+    const gamepadAttr = target.dataset.gamepadmode;
+    if (gamepadAttr === 'auto' || gamepadAttr === 'off' || gamepadAttr === 'on') {
+      void applySettingsPatch({ gamepadMode: gamepadAttr });
+      return;
+    }
+
+    const eyeGazeAttr = target.dataset.eyegazemode;
+    if (eyeGazeAttr === 'screen' || eyeGazeAttr === 'window') {
+      void applySettingsPatch({ eyeGazeMode: eyeGazeAttr });
+      return;
+    }
+
     const renderModeAttr = target.dataset.rendermode;
     if (renderModeAttr === '2d' || renderModeAttr === '3d') {
       void applySettingsPatch({ renderMode: renderModeAttr });
@@ -2867,8 +4028,41 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    const tagMatAttr = target.dataset.tagmat;
+    if (isNameTagMaterial(tagMatAttr)) {
+      const curId = (settings.catBreed || 'black').trim();
+      if (!isSpecial2DBreed(curId)) {
+        const activeCat = catList.find((c) => c.id === curId) ?? catList[0];
+        const curEntry = resolveCatNameTagEntry(
+          curId,
+          settings.catNameTags,
+          activeCat?.name,
+          activeCat?.builtin !== false,
+        );
+        void applySettingsPatch({
+          catNameTags: {
+            ...(settings.catNameTags ?? {}),
+            [curId]: { ...curEntry, material: tagMatAttr },
+          },
+        });
+      }
+      return;
+    }
+
+    const pointer = target.dataset.pointer;
+    if (pointer === 'mouse' || pointer === 'trackpad') {
+      void applySettingsPatch({ trackpadEnabled: pointer === 'trackpad' });
+      return;
+    }
+
+    const finish = target.dataset.finish;
+    if (finish === 'black' || finish === 'white') {
+      void applySettingsPatch({ whiteKeyboard: finish === 'white' });
+      return;
+    }
+
     const kbLayoutAttr = target.dataset.kblayout;
-    if (kbLayoutAttr === '65' || kbLayoutAttr === '108') {
+    if (isKeyboardLayoutId(kbLayoutAttr)) {
       void applySettingsPatch({ keyboardLayout: kbLayoutAttr });
       closeContextMenu();
       return;
@@ -2878,12 +4072,6 @@ async function bootstrap(): Promise<void> {
     if (kbOrientAttr === 'cat' || kbOrientAttr === 'viewer') {
       void applySettingsPatch({ keyboardOrientation: kbOrientAttr });
       closeContextMenu();
-      return;
-    }
-
-    const kbThemeAttr = target.dataset.kbtheme;
-    if (kbThemeAttr === 'oat' || kbThemeAttr === 'mist' || kbThemeAttr === 'clay') {
-      void applySettingsPatch({ keyboardTheme: kbThemeAttr });
       return;
     }
 
@@ -2900,6 +4088,11 @@ async function bootstrap(): Promise<void> {
 
     const breedAttr = target.dataset.breed;
     if (breedAttr) {
+      if (nameTagDebounceTimer !== null) {
+        window.clearTimeout(nameTagDebounceTimer);
+        nameTagDebounceTimer = null;
+      }
+      nameTagComposing = false;
       void applySettingsPatch({ catBreed: breedAttr });
       closeContextMenu();
       return;
@@ -2913,24 +4106,10 @@ async function bootstrap(): Promise<void> {
     }
 
     switch (target.dataset.action) {
-      case 'pet-feed':
-        performPetCareAction('feed');
-        break;
-      case 'pet-drink':
-        performPetCareAction('drink');
-        break;
-      case 'pet-play':
-        performPetCareAction('play');
-        break;
-      case 'pet-bath':
-        performPetCareAction('bath');
-        break;
-      case 'eat-file': {
-        const input = document.getElementById('eat-file-input') as HTMLInputElement | null;
+      case 'feed-treat':
         closeContextMenu();
-        input?.click();
+        startTreatModeDesktop(settings.treatFlavor);
         break;
-      }
       case 'toggle-privacy':
         void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
         break;
@@ -2944,14 +4123,59 @@ async function bootstrap(): Promise<void> {
       case 'toggle-sound':
         void applySettingsPatch({ soundEnabled: !settings.soundEnabled });
         break;
+      case 'toggle-idle-purr':
+        void applySettingsPatch({ idlePurrEnabled: !settings.idlePurrEnabled });
+        break;
       case 'toggle-typing-sound':
         void applySettingsPatch({ typingSoundEnabled: !settings.typingSoundEnabled });
         break;
+      case 'toggle-switch-animation':
+        void applySettingsPatch({ laoWuHandover: settings.laoWuHandover === false });
+        break;
+      case 'toggle-mute': {
+        const curVol = normalizeVolume(settings.soundVolume);
+        const currentlyMuted = Boolean(settings.soundMuted) || curVol <= 0.001;
+        if (currentlyMuted) {
+          const nextVol = curVol <= 0.001 ? 0.5 : curVol;
+          void applySettingsPatch({ soundMuted: false, soundVolume: nextVol });
+        } else {
+          void applySettingsPatch({ soundMuted: true });
+        }
+        break;
+      }
       case 'toggle-top':
         void applySettingsPatch({ alwaysOnTop: !settings.alwaysOnTop });
         break;
+      case 'toggle-yield-fullscreen':
+        void applySettingsPatch({ yieldOnFullscreen: !settings.yieldOnFullscreen });
+        break;
       case 'toggle-autostart':
-        void applySettingsPatch({ autostart: !settings.autostart });
+        void invoke<AppSettings>('set_autostart_mode', {
+          autostart: !settings.autostart,
+          autostartAdmin: false,
+        })
+          .then((saved) => {
+            settings = { ...settings, ...saved };
+            syncMenuUI();
+          })
+          .catch(() => {
+            syncMenuUI();
+          });
+        break;
+      case 'toggle-autostart-admin':
+        if (adminStatus.supported) {
+          void invoke<AppSettings>('set_autostart_mode', {
+            autostart: true,
+            autostartAdmin: !(settings.autostart && settings.autostartAdmin),
+          })
+            .then((saved) => {
+              settings = { ...settings, ...saved };
+              syncMenuUI();
+            })
+            .catch(() => {
+              syncMenuUI();
+            });
+        }
         break;
       case 'toggle-mcp':
         void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
@@ -2986,6 +4210,7 @@ async function bootstrap(): Promise<void> {
         break;
     }
   });
+  };
 
   // On Windows 7/8 (where Microsoft WebView2 does not support DirectComposition alpha),
   // stream the live 2D Canvas RGBA pixels via zero-copy binary IPC to a native Win32
@@ -3041,20 +4266,22 @@ async function bootstrap(): Promise<void> {
             );
           }
         }
-        if (careQuickbarEl && !careQuickbarEl.classList.contains('hidden')) {
-          const r = careQuickbarEl.getBoundingClientRect();
+        if (updateToastEl && !updateToastEl.classList.contains('hidden')) {
+          const r = updateToastEl.getBoundingClientRect();
           if (r.width > 2 && r.height > 2) {
+            const top = Math.max(0, Math.floor(r.top * dpr));
+            const bot = Math.min(physH, Math.ceil(r.bottom * dpr));
             rects.push(
               Math.max(0, Math.floor(r.left * dpr)),
-              Math.max(0, Math.floor(r.top * dpr)),
+              top,
               Math.min(physW, Math.ceil(r.right * dpr)),
-              Math.min(physH, Math.ceil(r.bottom * dpr)),
-              Math.round((careQuickbarEl.classList.contains('care-quickbar--micro') ? 8 : 14) * dpr),
+              bot,
+              Math.max(8, Math.round((bot - top) / 2)),
             );
           }
         }
-        if (updateToastEl && !updateToastEl.classList.contains('hidden')) {
-          const r = updateToastEl.getBoundingClientRect();
+        if (treatHudPillEl && !treatHudPillEl.classList.contains('hidden')) {
+          const r = treatHudPillEl.getBoundingClientRect();
           if (r.width > 2 && r.height > 2) {
             const top = Math.max(0, Math.floor(r.top * dpr));
             const bot = Math.min(physH, Math.ceil(r.bottom * dpr));
@@ -3126,7 +4353,10 @@ async function bootstrap(): Promise<void> {
         });
       };
 
-      engine.onAfterRender = presentWin7Frame;
+      win7AfterRenderHook = presentWin7Frame;
+      if (engine) {
+        engine.onAfterRender = presentWin7Frame;
+      }
       // Kick initial presentation immediately & keep overlay bounds in sync if toast/menu resizes
       setTimeout(presentWin7Frame, 30);
       setInterval(() => syncWin7Overlay(false), 200);
@@ -3162,18 +4392,9 @@ async function bootstrap(): Promise<void> {
   } catch {
     // Ignore if command unavailable
   }
-
-  initFileEater();
-
-  // Reconcile the initial pause state after all listeners are installed: if the
-  // pet starts hidden (OBS/live mode), do not keep rendering off-screen.
-  void getCurrentWindow()
-    .isVisible()
-    .then((visible) => setRenderPaused(!visible))
-    .catch(() => {});
 }
 
-/** 吞文件玩法：菜单选文件 / 把文件拖到宠物身上，确认后送回收站并播放特效。 */
+/** 吞文件玩法：奶娃四帧表情联动；文件真进回收站（可还原）。 */
 function initFileEater(): void {
   const input = document.getElementById('eat-file-input') as HTMLInputElement | null;
   input?.addEventListener('change', () => {
@@ -3181,12 +4402,9 @@ function initFileEater(): void {
     input.value = '';
     feedPaths(paths);
   });
-
   const win = getCurrentWindow();
   void win.onDragDropEvent((event) => {
-    if (event.payload.type === 'drop') {
-      feedPaths(event.payload.paths);
-    }
+    if (event.payload.type === 'drop') feedPaths(event.payload.paths);
   }).catch(() => {});
 }
 
@@ -3196,17 +4414,9 @@ function feedPaths(paths: string[]): void {
   void invoke('set_update_banner_open', { open: true }).catch(() => {});
   fileEaterFx.requestEat(
     valid,
-    () => {
-      // 确认后让所有动物联动吃东西的动作；奶娃会由特效状态切换四帧。
-      performPetCareAction('feed');
-      engine3d?.triggerCareMood('eat', 4.2);
-      engine.triggerCareMood('eat', 4.2);
-    },
-    () => {
-      void invoke('set_update_banner_open', { open: false }).catch(() => {});
-    },
+    () => {},
+    () => { void invoke('set_update_banner_open', { open: false }).catch(() => {}); },
   );
-  // 特效结束/取消后恢复命中区域；轮询等到不再 busy。
   const restore = window.setInterval(() => {
     if (!fileEaterFx.isBusy()) {
       void invoke('set_update_banner_open', { open: false }).catch(() => {});

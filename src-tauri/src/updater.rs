@@ -1,19 +1,14 @@
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "linux"))]
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 
-// DesktopPet owns its release channel. Gitee is the primary source of truth so
-// Chinese users do not need a proxy to check/download updates; GitHub stays as
-// a code mirror only. Version numbers can never drift back to the original
-// KuroCat 5.x line because both hosts point at this repository.
+// DesktopPet release channel: Gitee is the primary source of truth so
+// Chinese users do not need a proxy to check/download updates.
 const REPO_API_LATEST: &str = "https://gitee.com/api/v5/repos/wang-yimou/DesktopPet/releases/latest";
 const REPO_RELEASES_BASE: &str = "https://gitee.com/wang-yimou/DesktopPet/releases";
-const REPO_RELEASES_PAGE: &str = "https://gitee.com/wang-yimou/DesktopPet/releases/latest";
 
-// Background update checker (ported from upstream KuroCat v5.1.6+):
-// quiet initial delay so startup stays instant, then ~30min checks with jitter,
-// sleeping in short slices so a laptop wake triggers a fresh check within a minute.
 const BG_UPDATE_INITIAL_DELAY_SECS: u64 = 8;
 const BG_UPDATE_BASE_INTERVAL_SECS: u64 = 30 * 60;
 const BG_UPDATE_JITTER_SECS: u64 = 3 * 60;
@@ -50,10 +45,6 @@ pub struct UpdateInfo {
     pub asset_size: Option<u64>,
     pub install_kind: String,
     pub notes_summary: String,
-    /// True when the REST API was blocked (403/429/proxy) and the result came
-    /// from the public Atom feed or a local "cannot verify" fallback.
-    #[serde(default)]
-    pub check_degraded: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -65,23 +56,19 @@ pub struct UpdateProgressEvent {
 }
 
 #[derive(Debug, Deserialize)]
-struct ReleaseInfo {
+struct GhRelease {
     tag_name: String,
-    /// Gitee does not return `html_url`; kept optional so a future API change
-    /// or the GitHub mirror still parses.
     html_url: Option<String>,
     body: Option<String>,
     #[serde(default)]
-    assets: Vec<ReleaseAsset>,
+    assets: Vec<GhAsset>,
 }
 
 #[derive(Debug, Deserialize)]
-struct ReleaseAsset {
+struct GhAsset {
     name: String,
     browser_download_url: String,
     size: Option<u64>,
-    /// GitHub returns `digest`; Gitee currently does not, so downloads from
-    /// Gitee fall back to the size/HTTPS checks unless a hash is provided.
     digest: Option<String>,
 }
 
@@ -110,7 +97,11 @@ fn extract_sha256(digest: &Option<String>) -> Option<String> {
 }
 
 fn detect_install_kind() -> &'static str {
-    #[cfg(all(windows, feature = "win7"))]
+    #[cfg(all(windows, feature = "win7", target_arch = "x86"))]
+    {
+        return "windows-win7-x86";
+    }
+    #[cfg(all(windows, feature = "win7", not(target_arch = "x86")))]
     {
         return "windows-win7";
     }
@@ -131,6 +122,12 @@ fn detect_install_kind() -> &'static str {
     }
     #[cfg(target_os = "linux")]
     {
+        if cfg!(feature = "kylin-v10") {
+            if cfg!(target_arch = "aarch64") {
+                return "linux-kylin-v10-deb-arm64";
+            }
+            return "linux-kylin-v10-deb-amd64";
+        }
         if cfg!(target_arch = "aarch64") {
             return "linux-deb-arm64";
         }
@@ -142,20 +139,16 @@ fn detect_install_kind() -> &'static str {
     }
 }
 
-fn select_asset<'a>(assets: &'a [ReleaseAsset], install_kind: &str) -> Option<&'a ReleaseAsset> {
+fn select_asset<'a>(assets: &'a [GhAsset], install_kind: &str) -> Option<&'a GhAsset> {
     let want_108 = cfg!(feature = "layout-108");
     match install_kind {
-        // DesktopPet assets: DesktopPet-setup-v1.0.0.exe / DesktopPet-portable-v1.0.0.exe
-        // Legacy KuroCat assets are kept as a fallback for older releases.
         "windows-nsis" => assets
             .iter()
             .find(|a| a.name.to_ascii_lowercase().starts_with("desktoppet-setup-"))
-            .or_else(|| {
-                assets.iter().find(|a| {
-                    let n = a.name.to_ascii_lowercase();
-                    n.ends_with("-setup.exe") && n.contains("x64") && (n.contains("108key") == want_108)
-                })
-            })
+            .or_else(|| assets.iter().find(|a| {
+                let n = a.name.to_ascii_lowercase();
+                n.ends_with("-setup.exe") && n.contains("x64") && (n.contains("108key") == want_108)
+            }))
             .or_else(|| {
                 assets.iter().find(|a| {
                     let n = a.name.to_ascii_lowercase();
@@ -175,6 +168,10 @@ fn select_asset<'a>(assets: &'a [ReleaseAsset], install_kind: &str) -> Option<&'
                     .iter()
                     .find(|a| a.name.to_ascii_lowercase().starts_with("desktoppet-setup-"))
             })
+            .or_else(|| assets.iter().find(|a| {
+                let n = a.name.to_ascii_lowercase();
+                n.ends_with("-windows-x64.exe") && (n.contains("108key") == want_108)
+            }))
             .or_else(|| {
                 assets
                     .iter()
@@ -185,9 +182,21 @@ fn select_asset<'a>(assets: &'a [ReleaseAsset], install_kind: &str) -> Option<&'
                     .iter()
                     .find(|a| a.name.to_ascii_lowercase().ends_with("-setup.exe"))
             }),
-        "windows-win7" => assets.iter().find(|a| {
+        "windows-win7" => assets
+            .iter()
+            .find(|a| {
+                let n = a.name.to_ascii_lowercase();
+                n.contains("win7") && n.contains("x64") && n.ends_with(".zip")
+            })
+            .or_else(|| {
+                assets.iter().find(|a| {
+                    let n = a.name.to_ascii_lowercase();
+                    n.contains("win7") && !n.contains("x86") && n.ends_with(".zip")
+                })
+            }),
+        "windows-win7-x86" => assets.iter().find(|a| {
             let n = a.name.to_ascii_lowercase();
-            n.contains("win7") && n.ends_with(".zip")
+            n.contains("win7") && n.contains("x86") && n.ends_with(".zip")
         }),
         "macos-app" => assets
             .iter()
@@ -197,11 +206,25 @@ fn select_asset<'a>(assets: &'a [ReleaseAsset], install_kind: &str) -> Option<&'
                     .iter()
                     .find(|a| a.name.to_ascii_lowercase().ends_with("-macos-universal.dmg"))
             }),
+        "linux-kylin-v10-deb-arm64" => assets.iter().find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n.ends_with(".deb")
+                && n.contains("kylin-v10")
+                && (n.contains("arm64") || n.contains("aarch64"))
+        }),
+        "linux-kylin-v10-deb-amd64" => assets.iter().find(|a| {
+            let n = a.name.to_ascii_lowercase();
+            n.ends_with(".deb")
+                && n.contains("kylin-v10")
+                && (n.contains("amd64") || n.contains("x86_64"))
+        }),
         "linux-deb-arm64" => assets
             .iter()
             .find(|a| {
                 let n = a.name.to_ascii_lowercase();
-                n.ends_with(".deb") && (n.contains("arm64") || n.contains("aarch64"))
+                n.ends_with(".deb")
+                    && !n.contains("kylin-v10")
+                    && (n.contains("arm64") || n.contains("aarch64"))
             })
             .or_else(|| {
                 assets.iter().find(|a| {
@@ -213,7 +236,9 @@ fn select_asset<'a>(assets: &'a [ReleaseAsset], install_kind: &str) -> Option<&'
             .iter()
             .find(|a| {
                 let n = a.name.to_ascii_lowercase();
-                n.ends_with(".deb") && (n.contains("amd64") || n.contains("x86_64"))
+                n.ends_with(".deb")
+                    && !n.contains("kylin-v10")
+                    && (n.contains("amd64") || n.contains("x86_64"))
             })
             .or_else(|| {
                 assets.iter().find(|a| {
@@ -633,11 +658,10 @@ fn fetch_json_from_url(url: &str, accept: Option<&str>, timeout_ms: i32) -> Resu
 
 #[cfg(windows)]
 fn fetch_latest_release_json() -> Result<String, String> {
-    // Single source of truth: this project's Gitee Releases. No third-party
-    // mirror — a stale mirror is exactly what surfaced the wrong 5.1.3 version.
+    // Single source of truth: this project's Gitee Releases.
     fetch_json_from_url(
         REPO_API_LATEST,
-        Some("Accept: application/json\r\n"),
+        Some("Accept: application/json\r\nCache-Control: no-cache\r\n"),
         20_000,
     )
 }
@@ -662,6 +686,8 @@ fn fetch_json_from_url(url: &str, accept: &str, connect_secs: &str, max_secs: &s
             &format!("User-Agent: DesktopPet/{}", CURRENT_VERSION),
             "-H",
             accept,
+            "-H",
+            "Cache-Control: no-cache",
             url,
         ])
         .output()
@@ -688,69 +714,34 @@ fn fetch_latest_release_json() -> Result<String, String> {
     fetch_json_from_url(REPO_API_LATEST, "Accept: application/json", "10", "20")
 }
 
-/// Build a safe, non-fatal result when the release API is unavailable.
-/// No downloadUrl: the UI will offer "open release page" instead of trying
-/// to auto-install from an unverified source.
-fn degraded_update_info(latest: Option<(String, String)>) -> UpdateInfo {
-    let (latest_version, release_url) = latest
-        .unwrap_or_else(|| (CURRENT_VERSION.to_string(), REPO_RELEASES_PAGE.to_string()));
-    UpdateInfo {
-        current_version: CURRENT_VERSION.to_string(),
-        latest_version: latest_version.clone(),
-        has_update: is_newer_version(&latest_version, CURRENT_VERSION),
-        release_url: if release_url.is_empty() {
-            REPO_RELEASES_PAGE.to_string()
-        } else {
-            release_url
-        },
-        asset_name: None,
-        download_url: None,
-        asset_sha256: None,
-        asset_size: None,
-        install_kind: detect_install_kind().to_string(),
-        notes_summary: "自动更新接口受限，请前往发布页查看最新版本。".to_string(),
-        check_degraded: true,
-    }
-}
-
 pub fn check_latest_update() -> Result<UpdateInfo, String> {
-    // Gitee is reachable without a proxy for Chinese users. Any API failure
-    // still degrades to "open the release page" rather than a raw error.
-    let api_release: Option<ReleaseInfo> = fetch_latest_release_json()
-        .ok()
-        .and_then(|raw| serde_json::from_str::<ReleaseInfo>(&raw).ok());
+    let raw_json = fetch_latest_release_json()?;
+    let rel: GhRelease = serde_json::from_str(&raw_json)
+        .map_err(|e| format!("解析最新版本信息失败: {}", e))?;
 
-    if let Some(rel) = api_release {
-        let latest_clean = rel
-            .tag_name
-            .trim()
-            .trim_start_matches(['v', 'V'])
-            .to_string();
-        let has_update = is_newer_version(&latest_clean, CURRENT_VERSION);
-        let install_kind = detect_install_kind();
-        let asset = select_asset(&rel.assets, install_kind);
-        let release_url = rel.html_url.clone().unwrap_or_else(|| {
+    let latest_clean = rel
+        .tag_name
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .to_string();
+    let has_update = is_newer_version(&latest_clean, CURRENT_VERSION);
+    let install_kind = detect_install_kind();
+    let asset = select_asset(&rel.assets, install_kind);
+
+    let info = UpdateInfo {
+        current_version: CURRENT_VERSION.to_string(),
+        latest_version: latest_clean,
+        has_update,
+        release_url: rel.html_url.unwrap_or_else(|| {
             format!("{}/tag/{}", REPO_RELEASES_BASE, rel.tag_name.trim())
-        });
-
-        let info = UpdateInfo {
-            current_version: CURRENT_VERSION.to_string(),
-            latest_version: latest_clean,
-            has_update,
-            release_url,
-            asset_name: asset.map(|a| a.name.clone()),
-            download_url: asset.map(|a| a.browser_download_url.clone()),
-            asset_sha256: asset.and_then(|a| extract_sha256(&a.digest)),
-            asset_size: asset.and_then(|a| a.size),
-            install_kind: install_kind.to_string(),
-            notes_summary: summarize_notes(rel.body.as_deref()),
-            check_degraded: false,
-        };
-        store_cached_update_info(&info);
-        return Ok(info);
-    }
-
-    let info = degraded_update_info(None);
+        }),
+        asset_name: asset.map(|a| a.name.clone()),
+        download_url: asset.map(|a| a.browser_download_url.clone()),
+        asset_sha256: asset.and_then(|a| extract_sha256(&a.digest)),
+        asset_size: asset.and_then(|a| a.size),
+        install_kind: install_kind.to_string(),
+        notes_summary: summarize_notes(rel.body.as_deref()),
+    };
     store_cached_update_info(&info);
     Ok(info)
 }
@@ -877,6 +868,7 @@ fn spawn_detached_windows<S: AsRef<std::ffi::OsStr>>(
 #[cfg(windows)]
 fn install_windows_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String> {
     if info.install_kind == "windows-win7"
+        || info.install_kind == "windows-win7-x86"
         || info
             .asset_name
             .as_deref()
@@ -1039,7 +1031,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         return Err("下载 macOS 更新包失败".to_string());
     }
 
-    // Verify SHA-256 when the release API provides a digest
+    // Verify SHA-256 if GitHub Release provided a digest
     if let Some(expected_sha) = info.asset_sha256.as_deref() {
         emit_progress(
             app,
@@ -1073,7 +1065,7 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
         return Err("解压更新包失败".to_string());
     }
 
-    // Find extracted .app (DesktopPet.app)
+    // Find extracted .app (KuroCat.app or KuroCatPet.app)
     let new_app = std::fs::read_dir(&extract_dir)
         .ok()
         .and_then(|mut it| {
@@ -1114,8 +1106,8 @@ fn install_macos_update(app: &AppHandle, info: &UpdateInfo) -> Result<(), String
            /usr/bin/xattr -dr com.apple.quarantine '{dst}' 2>/dev/null || true; \
            REQ=$(/usr/bin/codesign -d -r- '{dst}' 2>&1 || true); \
            if printf '%s' \"$REQ\" | /usr/bin/grep -q 'cdhash' && ! printf '%s' \"$REQ\" | /usr/bin/grep -q 'anchor apple'; then \
-             /usr/bin/tccutil reset Accessibility com.desktoppet.app >/dev/null 2>&1 || true; \
-             /usr/bin/tccutil reset ListenEvent com.desktoppet.app >/dev/null 2>&1 || true; \
+             /usr/bin/tccutil reset Accessibility com.kurocat.pet >/dev/null 2>&1 || true; \
+             /usr/bin/tccutil reset ListenEvent com.kurocat.pet >/dev/null 2>&1 || true; \
              sleep 0.2; \
            fi; \
            /usr/bin/open -n '{dst}' --args --wait-pid {pid}; \
@@ -1184,7 +1176,6 @@ pub fn perform_update_install(app: &AppHandle, info: UpdateInfo) -> Result<(), S
     }
 }
 
-/// Jittered interval (27-33 min) so many clients don't hit Gitee at the same instant.
 fn next_background_check_interval_secs(rng: &mut u64) -> u64 {
     *rng = rng
         .wrapping_mul(6364136223846793005)
@@ -1194,8 +1185,6 @@ fn next_background_check_interval_secs(rng: &mut u64) -> u64 {
     min_secs + ((*rng >> 16) % span)
 }
 
-/// Notify about a given version only once per process lifetime (the frontend
-/// also tracks a dismissed version, so this is a second layer of dedup).
 fn should_notify_background_update(last_notified_ver: &mut Option<String>, latest_ver: &str) -> bool {
     if last_notified_ver.as_deref() == Some(latest_ver) {
         return false;
@@ -1204,9 +1193,9 @@ fn should_notify_background_update(last_notified_ver: &mut Option<String>, lates
     true
 }
 
-/// Sleep in short slices while comparing wall-clock time, so resuming a laptop
-/// after overnight sleep triggers a fresh check within <= 60s instead of waiting
-/// out the rest of a pre-sleep ~30min interval.
+/// Sleeps for `target_secs` in short slices while checking wall-clock elapsed time so waking
+/// a laptop after overnight sleep triggers a fresh update check within <= 60s instead of
+/// waiting out the entire pre-sleep remainder.
 fn sleep_interval_with_wake_detect(target_secs: u64) {
     let start_wall = std::time::SystemTime::now();
     let mut slept_secs: u64 = 0;
@@ -1235,10 +1224,7 @@ pub fn start_background_update_checker(app: AppHandle) {
 
         loop {
             if let Ok(info) = check_latest_update() {
-                // Degraded results come from Atom / local fallback: never nag
-                // the user with an automatic "new version" banner in that case.
                 if info.has_update
-                    && !info.check_degraded
                     && should_notify_background_update(&mut last_notified_ver, &info.latest_version)
                 {
                     emit_progress(
@@ -1249,8 +1235,7 @@ pub fn start_background_update_checker(app: AppHandle) {
                     );
                 }
             }
-            // Re-check every ~30 minutes (27-33min with jitter), and promptly
-            // after sleep wake instead of waiting out a pre-sleep remainder.
+            // Re-check every ~30 minutes (27-33 min with jitter) while running, and promptly after sleep wake
             let wait_secs = next_background_check_interval_secs(&mut rng);
             sleep_interval_with_wake_detect(wait_secs);
         }
@@ -1271,16 +1256,6 @@ mod tests {
     }
 
     #[test]
-    fn degraded_result_never_exposes_raw_http_error() {
-        let info = degraded_update_info(None);
-        assert!(info.check_degraded);
-        assert!(!info.has_update);
-        assert!(info.download_url.is_none());
-        assert!(info.release_url.contains("wang-yimou/DesktopPet"));
-        assert!(!info.notes_summary.contains("HTTP 403"));
-    }
-
-    #[test]
     fn sha256_extraction_validates_hex() {
         let valid = Some("sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950".to_string());
         assert_eq!(
@@ -1291,33 +1266,108 @@ mod tests {
     }
 
     #[test]
-    fn gitee_release_json_parses_assets() {
-        // Real Gitee release shape: no html_url / digest / published_at.
+    fn qianyi_mirror_latest_json_parses_assets_and_digest() {
         let sample = r#"{
             "tag_name": "v9.9.9",
-            "name": "DesktopPet v9.9.9",
+            "html_url": "https://qianyi.one/kurocat/",
             "body": "Performance & UX update",
-            "created_at": "2026-11-29T19:00:00+08:00",
             "assets": [
                 {
-                    "name": "DesktopPet-setup-v9.9.9.exe",
-                    "browser_download_url": "https://gitee.com/wang-yimou/DesktopPet/releases/download/v9.9.9/DesktopPet-setup-v9.9.9.exe"
+                    "name": "KuroCat-9.9.9-x64-setup.exe",
+                    "browser_download_url": "https://qianyi.one/kurocat/releases/v9.9.9/KuroCat-9.9.9-x64-setup.exe",
+                    "size": 2250000,
+                    "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
                 },
                 {
-                    "name": "DesktopPet-portable-v9.9.9.exe",
-                    "browser_download_url": "https://gitee.com/wang-yimou/DesktopPet/releases/download/v9.9.9/DesktopPet-portable-v9.9.9.exe"
+                    "name": "KuroCat-9.9.9-macos-universal.app.tar.gz",
+                    "browser_download_url": "https://qianyi.one/kurocat/releases/v9.9.9/KuroCat-9.9.9-macos-universal.app.tar.gz",
+                    "size": 3100000,
+                    "digest": "sha256:05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950"
                 }
             ]
         }"#;
-        let rel: ReleaseInfo = serde_json::from_str(sample).expect("parse gitee release json");
+        let rel: GhRelease = serde_json::from_str(sample).expect("parse mirror json");
         assert!(is_newer_version(&rel.tag_name, CURRENT_VERSION));
-        let setup = select_asset(&rel.assets, "windows-nsis").expect("select win setup");
-        assert_eq!(setup.name, "DesktopPet-setup-v9.9.9.exe");
-        assert!(setup.browser_download_url.contains("wang-yimou/DesktopPet"));
-        let portable = select_asset(&rel.assets, "windows-portable").expect("select win portable");
-        assert_eq!(portable.name, "DesktopPet-portable-v9.9.9.exe");
-        // Gitee has no digest: update check must still succeed without one.
-        assert!(extract_sha256(&setup.digest).is_none());
+        let win_asset = select_asset(&rel.assets, "windows-nsis").expect("select win nsis");
+        assert!(win_asset.browser_download_url.starts_with("https://qianyi.one/"));
+        assert_eq!(
+            extract_sha256(&win_asset.digest).as_deref(),
+            Some("05c1be2c444f5303770f6d59e216bc0ed7b69321fc44368e4ec231405570f950")
+        );
+        let mac_asset = select_asset(&rel.assets, "macos-app").expect("select mac tar.gz");
+        assert!(mac_asset.name.ends_with(".app.tar.gz"));
+    }
+
+    #[test]
+    fn select_asset_distinguishes_linux_standard_and_kylin_v10() {
+        let assets = vec![
+            GhAsset {
+                name: "KuroCat-v5.1.7-kylin-v10-arm64.deb".to_string(),
+                browser_download_url: "https://kurocat.org/releases/v5.1.7/KuroCat-v5.1.7-kylin-v10-arm64.deb".to_string(),
+                size: Some(3200000),
+                digest: None,
+            },
+            GhAsset {
+                name: "KuroCat-v5.1.7-kylin-v10-amd64.deb".to_string(),
+                browser_download_url: "https://kurocat.org/releases/v5.1.7/KuroCat-v5.1.7-kylin-v10-amd64.deb".to_string(),
+                size: Some(3200000),
+                digest: None,
+            },
+            GhAsset {
+                name: "KuroCat-v5.1.7-linux-arm64.deb".to_string(),
+                browser_download_url: "https://kurocat.org/releases/v5.1.7/KuroCat-v5.1.7-linux-arm64.deb".to_string(),
+                size: Some(3500000),
+                digest: None,
+            },
+            GhAsset {
+                name: "KuroCat-v5.1.7-linux-amd64.deb".to_string(),
+                browser_download_url: "https://kurocat.org/releases/v5.1.7/KuroCat-v5.1.7-linux-amd64.deb".to_string(),
+                size: Some(3500000),
+                digest: None,
+            },
+        ];
+        assert_eq!(
+            select_asset(&assets, "linux-kylin-v10-deb-arm64").map(|a| a.name.as_str()),
+            Some("KuroCat-v5.1.7-kylin-v10-arm64.deb")
+        );
+        assert_eq!(
+            select_asset(&assets, "linux-kylin-v10-deb-amd64").map(|a| a.name.as_str()),
+            Some("KuroCat-v5.1.7-kylin-v10-amd64.deb")
+        );
+        assert_eq!(
+            select_asset(&assets, "linux-deb-arm64").map(|a| a.name.as_str()),
+            Some("KuroCat-v5.1.7-linux-arm64.deb")
+        );
+        assert_eq!(
+            select_asset(&assets, "linux-deb-amd64").map(|a| a.name.as_str()),
+            Some("KuroCat-v5.1.7-linux-amd64.deb")
+        );
+    }
+
+    #[test]
+    fn select_asset_distinguishes_win7_x64_and_x86() {
+        let assets = vec![
+            GhAsset {
+                name: "KuroCat-v5.1.3-win7-x64-portable.zip".to_string(),
+                browser_download_url: "https://kurocat.org/releases/v5.1.3/KuroCat-v5.1.3-win7-x64-portable.zip".to_string(),
+                size: Some(187971195),
+                digest: None,
+            },
+            GhAsset {
+                name: "KuroCat-v5.1.3-win7-x86-portable.zip".to_string(),
+                browser_download_url: "https://kurocat.org/releases/v5.1.3/KuroCat-v5.1.3-win7-x86-portable.zip".to_string(),
+                size: Some(170000000),
+                digest: None,
+            },
+        ];
+        assert_eq!(
+            select_asset(&assets, "windows-win7").map(|a| a.name.as_str()),
+            Some("KuroCat-v5.1.3-win7-x64-portable.zip")
+        );
+        assert_eq!(
+            select_asset(&assets, "windows-win7-x86").map(|a| a.name.as_str()),
+            Some("KuroCat-v5.1.3-win7-x86-portable.zip")
+        );
     }
 
     #[test]
@@ -1343,13 +1393,13 @@ mod tests {
     }
 
     #[test]
-    fn http_url_parser_handles_gitee_endpoints() {
+    fn http_url_parser_handles_github_endpoints() {
         let (https, host, port, path) =
-            parse_http_url("https://gitee.com/api/v5/repos/wang-yimou/DesktopPet/releases/latest").unwrap();
+            parse_http_url("https://api.github.com/repos/qianyiai/KuroCat/releases/latest").unwrap();
         assert!(https);
-        assert_eq!(host, "gitee.com");
+        assert_eq!(host, "api.github.com");
         assert_eq!(port, 443);
-        assert_eq!(path, "/api/v5/repos/wang-yimou/DesktopPet/releases/latest");
+        assert_eq!(path, "/repos/qianyiai/KuroCat/releases/latest");
 
         let (https2, host2, port2, path2) =
             parse_http_url("http://127.0.0.1:8080/dl?v=1").unwrap();
@@ -1360,26 +1410,36 @@ mod tests {
     }
 
     #[test]
-    fn background_interval_stays_within_jitter_bounds() {
-        let mut rng = 0x1234_5678_9ABC_DEF0u64;
-        let min = BG_UPDATE_BASE_INTERVAL_SECS - BG_UPDATE_JITTER_SECS;
-        let max = BG_UPDATE_BASE_INTERVAL_SECS + BG_UPDATE_JITTER_SECS;
-        for _ in 0..1000 {
-            let secs = next_background_check_interval_secs(&mut rng);
-            assert!((min..=max).contains(&secs), "interval {secs}s out of range");
+    fn background_check_interval_stays_within_jitter_bounds() {
+        let mut seed: u64 = 0x1234_5678_9ABC_DEF0;
+        let min_secs = BG_UPDATE_BASE_INTERVAL_SECS - BG_UPDATE_JITTER_SECS;
+        let max_secs = BG_UPDATE_BASE_INTERVAL_SECS + BG_UPDATE_JITTER_SECS;
+        let mut seen_distinct = std::collections::HashSet::new();
+        for _ in 0..64 {
+            let secs = next_background_check_interval_secs(&mut seed);
+            assert!(
+                (min_secs..=max_secs).contains(&secs),
+                "interval {}s out of [{}s, {}s]",
+                secs,
+                min_secs,
+                max_secs
+            );
+            seen_distinct.insert(secs);
         }
+        assert!(seen_distinct.len() > 16, "jitter should spread across range");
     }
 
     #[test]
-    fn background_notify_dedups_same_version() {
-        let mut last: Option<String> = None;
-        assert!(should_notify_background_update(&mut last, "1.0.9"));
-        assert!(!should_notify_background_update(&mut last, "1.0.9"));
-        assert!(should_notify_background_update(&mut last, "1.0.9"));
+    fn background_update_notification_dedupes_same_version() {
+        let mut last = None;
+        assert!(should_notify_background_update(&mut last, "5.2.0"));
+        assert!(!should_notify_background_update(&mut last, "5.2.0"));
+        assert!(should_notify_background_update(&mut last, "5.2.1"));
+        assert!(!should_notify_background_update(&mut last, "5.2.1"));
     }
 
     #[test]
-    #[ignore = "requires live internet access to Gitee API"]
+    #[ignore = "requires live internet access to GitHub API"]
     fn live_check_latest_update_uses_native_http() {
         let info = check_latest_update().expect("native WinHTTP release check should succeed");
         assert!(!info.latest_version.is_empty());

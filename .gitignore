@@ -3,6 +3,7 @@ dist/
 dist-web/
 src-tauri/target/
 src-tauri/target-win7/
+src-kylin/target/
 *.exe
 *.msi
 *.log
@@ -10,6 +11,7 @@ src-tauri/target-win7/
 Thumbs.db
 __pycache__/
 android/.gradle/
+android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
@@ -18,71 +20,3 @@ android/app/src/main/assets/web/
 *.keystore
 *.apk
 *.aab
-
-# DesktopPet: 跨账号迁移包（含完整对话存档，体量大，不入库）
-交付产物/DesktopPet-项目迁移包.zip
-
-# DesktopPet: 过程性验收草稿（根目录 _ 开头的临时图/页/脚本输出）
-_*.png
-_*.webp
-_*.html
-_*.txt
-_blender_before.png
-_care_shots/
-_expr2d/
-_expr3d/
-_kb_shots/
-_keyboard_shots/
-_motions/
-_redraw2d/
-_redraw2d_typing/
-_redraw3d/
-_redraw3d_typing/
-_hand_pose/
-_milk_ref/
-_ui_shots/
-_flat_typing/
-_cat_ref/
-_species_shots/
-_video_probe/
-_update_shots/
-
-# 抖音宣传视频：工程源码入库，但渲染产物/内联素材/验收截图不入库
-宣传视频/*.mp4
-宣传视频/audio/
-宣传视频/public/
-宣传视频/qa/
-宣传视频/remotion/public/
-宣传视频/remotion/src/assets.ts
-交付产物/DesktopPet-抖音宣传视频.mp4
-交付产物/动物叫声试听集.wav
-
-# DesktopPet: 离线发布 bundle 与快捷栏验收临时目录（不入库）
-交付产物/*.bundle
-_care_quickbar/
-_care_scene/
-_jump_shots/
-_video_assets/
-_video_audio/
-_sysmon_shots/
-
-# 视频/音频渲染产物与素材不入库（工程源码保留）
-交付产物/*.mp4
-交付产物/*.wav
-交付产物/*.mp3
-交付产物/*-封面.png
-宣传视频/*/audio/
-宣传视频/*/qa/
-宣传视频/*/stills/
-宣传视频/*/public/
-宣传视频/下载演示60s/shots/
-
-# Gitee Release 上传暂存目录（exe/校验文件不入库）
-_gitee_release/
-
-# 奶娃官方素材提取/旧绿色帧备份（只保留 src/assets/naiwa 下的成品）
-_naiwa_assets/
-_naiwa_green_backup/
-
-# 一分钟项目介绍视频：AI 生成的黑猫主视觉（仅本地重渲染用，不入库）
-宣传视频/项目介绍60s/generated/

@@ -1,53 +1,59 @@
 import './style.css';
-import './desktopPetTheme.css';
-// 系统页全新视觉层：正方形面板 + 大图标。放在最后以保证覆盖优先级。
-import './systemPanel.css';
+import { syncDeskOptions } from './deskOptions';
 import { invoke } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
-import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './catEngine';
+import { listen } from '@tauri-apps/api/event';
+import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './tailKeyTypes';
 import { DEFAULT_BUILTIN_CATS, type CatSkinConfig } from './catSkins';
-import { petCareWarning, type PetCareState } from './petCare';
 import {
-  normalizeKeyboardTheme,
-  type KeyboardLayoutId,
-  type KeyboardThemeId,
-} from './keyboardLayout';
-import {
-  loadReminders,
-  saveReminders,
-  sortReminders,
-  normalizeReminder,
-  createReminderScheduler,
-  type Reminder,
-  type ReminderRepeat,
-  type ReminderScheduler,
-} from './reminders';
+  isNameTagMaterial,
+  resolveCatNameTagEntry,
+  sanitizeTagName,
+  type CatNameTagEntry,
+  type CatNameTagMap,
+  type NameTagMaterial,
+} from './catNameTag';
+import type { TreatFlavor } from './treatTypes';
+import { isKeyboardLayoutId, normalizeKeyboardLayout, type KeyboardLayoutId } from './keyboardLayout';
 import {
   applyDomTranslations,
   isMacPlatform,
+  isWindowsPlatform,
   localizeBreedName,
   normalizeLanguageSetting,
+  onLocaleLoaded,
   setActiveLocale,
+  setActiveLocaleAsync,
   t,
 } from './i18n';
 
 interface AppSettings {
   x: number | null;
   y: number | null;
+  displayId?: string | null;
+  windowsDisplayId?: string | null;
   scale: number;
   opacity?: number;
   alwaysOnTop: boolean;
+  yieldOnFullscreen?: boolean;
   clickThroughLocked: boolean;
   showKeyBubbles: boolean;
   soundEnabled: boolean;
+  idlePurrEnabled?: boolean;
   typingSoundEnabled?: boolean;
+  soundVolume?: number;
+  soundMuted?: boolean;
+  expressionHotkeys?: boolean;
+  pauseHotkey?: string;
   autostart: boolean;
+  autostartAdmin?: boolean;
   catBreed: string;
+  laoWuHandover?: boolean;
   mcpEnabled: boolean;
   mcpPort: number;
   keyboardLayout: KeyboardLayoutId;
+  trackpadEnabled?: boolean;
+  whiteKeyboard?: boolean;
   keyboardOrientation: KeyboardOrientation;
-  keyboardTheme?: KeyboardThemeId;
   privacyPasswordGuard: boolean;
   tailKeyMode: TailKeyMode;
   tailKeyIds: string[];
@@ -59,13 +65,16 @@ interface AppSettings {
   liveHidePet?: boolean;
   renderMode?: '2d' | '3d';
   collarColor?: 'none' | 'red' | 'blue' | 'pink' | 'green';
+  catNameTags?: CatNameTagMap;
   headphoneMode?: 'auto' | 'on' | 'off';
+  tabletMode?: 'auto' | 'mouse' | 'tablet';
+  gamepadMode?: 'auto' | 'off' | 'on';
+  eyeGazeMode?: 'screen' | 'window';
   fpsCap?: number;
   language?: string;
-  companionBond?: boolean;
-  companionAmbient?: boolean;
-  companionProactive?: boolean;
-  companionTypingSemantics?: boolean;
+  treatFlavor?: TreatFlavor;
+  treatFedCount?: number;
+  // System monitor (local feature)
   systemMonitorEnabled?: boolean;
   systemMonitorInterval?: number;
   systemStyle?: 'classic' | 'compact' | 'speed';
@@ -86,8 +95,6 @@ interface UpdateInfo {
   assetSize: number | null;
   installKind: string;
   notesSummary: string;
-  /** True when the REST API was blocked and we fell back to Atom / local info. */
-  checkDegraded?: boolean;
 }
 
 interface UpdateProgressEvent {
@@ -100,9 +107,80 @@ interface AdminStatus {
   supported: boolean;
   elevated: boolean;
   macInputDiag?: boolean;
+  linuxWaylandInputHint?: boolean;
+}
+
+interface PetRuntimeStatus {
+  visible: boolean;
+  pausedGuard: boolean;
+}
+
+interface DisplayOption {
+  id: string;
+  name: string;
+  index: number;
+  primary: boolean;
+}
+
+interface DisplaySelectorState {
+  supported: boolean;
+  selectedId: string | null;
+  displays: DisplayOption[];
 }
 
 type MenuTabId = 'appearance' | 'interact' | 'system';
+type InteractSectionId = 'keyboard' | 'peripherals' | 'emotions' | 'companion';
+
+const BREED_COLLAPSED_STORAGE_KEY = 'kurocat_breed_collapsed';
+const INTERACT_COLLAPSED_STORAGE_KEY = 'kurocat_interact_collapsed_v2';
+
+const DEFAULT_INTERACT_COLLAPSED: Record<InteractSectionId, boolean> = {
+  keyboard: true,
+  peripherals: true,
+  emotions: true,
+  companion: false,
+};
+
+function loadBreedCollapsed(): boolean {
+  try {
+    return window.localStorage.getItem(BREED_COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveBreedCollapsed(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(BREED_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function loadInteractCollapsed(): Record<InteractSectionId, boolean> {
+  const out: Record<InteractSectionId, boolean> = { ...DEFAULT_INTERACT_COLLAPSED };
+  try {
+    const raw = window.localStorage.getItem(INTERACT_COLLAPSED_STORAGE_KEY);
+    if (!raw) return out;
+    const parsed = JSON.parse(raw) as Partial<Record<InteractSectionId, unknown>>;
+    (Object.keys(out) as InteractSectionId[]).forEach((k) => {
+      if (typeof parsed[k] === 'boolean') {
+        out[k] = parsed[k] as boolean;
+      }
+    });
+  } catch {
+    // ignore storage errors
+  }
+  return out;
+}
+
+function saveInteractCollapsed(state: Record<InteractSectionId, boolean>): void {
+  try {
+    window.localStorage.setItem(INTERACT_COLLAPSED_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 let settings: AppSettings = {
   x: null,
@@ -110,17 +188,26 @@ let settings: AppSettings = {
   scale: 1,
   opacity: 1,
   alwaysOnTop: true,
+  yieldOnFullscreen: false,
   clickThroughLocked: false,
   showKeyBubbles: true,
   soundEnabled: true,
+  idlePurrEnabled: false,
   typingSoundEnabled: false,
-  autostart: false,
+  soundVolume: 1,
+  soundMuted: false,
+  expressionHotkeys: true,
+  pauseHotkey: 'Alt+Shift+P',
+  autostart: true,
+  autostartAdmin: false,
   catBreed: 'black',
+  laoWuHandover: true,
   mcpEnabled: true,
   mcpPort: 27420,
-  keyboardLayout: '65',
+  keyboardLayout: isMacPlatform() ? 'macbook' : '65',
+  trackpadEnabled: false,
+  whiteKeyboard: false,
   keyboardOrientation: 'cat',
-  keyboardTheme: 'oat',
   privacyPasswordGuard: true,
   tailKeyMode: 'smart',
   tailKeyIds: [...DEFAULT_TAIL_KEY_IDS],
@@ -132,46 +219,78 @@ let settings: AppSettings = {
   liveHidePet: false,
   renderMode: '3d',
   collarColor: 'none',
+  catNameTags: {},
   headphoneMode: 'off',
+  tabletMode: 'auto',
+  gamepadMode: 'auto',
+  eyeGazeMode: 'screen',
   fpsCap: 0,
   language: 'auto',
-  companionBond: true,
-  companionAmbient: true,
-  companionProactive: false,
-  companionTypingSemantics: false,
+  treatFlavor: 'tuna',
+  treatFedCount: 0,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
 let resolvedBackendLocale: string | null = null;
 let sliderDragging = false;
 let opacitySliderDragging = false;
-let currentAppVersion = '1.0.9';
+let volumeSliderDragging = false;
+let currentAppVersion = '5.1.7';
 let cachedUpdateInfo: UpdateInfo | null = null;
 let updateBusy = false;
-// When the release API is unavailable, the footer button becomes a direct
-// "open release page" shortcut instead of showing a raw error / Retry.
-let updateCheckDegradedUrl: string | null = null;
-const DESKTOPPET_RELEASES_PAGE = 'https://gitee.com/wang-yimou/DesktopPet/releases/latest';
 let activeTab: MenuTabId = 'appearance';
+let breedCollapsed = loadBreedCollapsed();
+let interactCollapsed: Record<InteractSectionId, boolean> = loadInteractCollapsed();
+let shouldScrollActiveBreed = true;
 let settingsPatchSeq = 0;
-/** 是否运行在 Tauri 里（bootstrap 里探测后回填），提醒触发等 IPC 要据此判断。 */
-let inTauri = true;
+let padUnavailable = false;
 let adminStatus: AdminStatus = { supported: false, elevated: false, macInputDiag: false };
+let petRuntimeStatus: PetRuntimeStatus = { visible: true, pausedGuard: false };
+let displaySelectorState: DisplaySelectorState = {
+  supported: false,
+  selectedId: null,
+  displays: [],
+};
+let pauseHotkeyStatus: 'active' | 'conflict' | 'disabled' = 'active';
+let recordingPauseHotkey = false;
+let nameTagComposing = false;
+let nameTagDebounceTimer: number | null = null;
+let lastSyncedTagBreed = '';
 
 const menuEl = document.getElementById('context-menu') as HTMLDivElement;
 const tabBodyEl = document.getElementById('menu-tab-body') as HTMLDivElement | null;
+const breedCardEl = document.getElementById('breed-card') as HTMLElement | null;
+const btnBreedCollapseEl = document.getElementById('btn-breed-collapse') as HTMLButtonElement | null;
+const breedActivePreviewEl = document.getElementById('breed-active-preview') as HTMLSpanElement | null;
 const breedPillsEl = document.getElementById('breed-pills') as HTMLDivElement;
+const breedCountEl = document.getElementById('breed-count') as HTMLSpanElement | null;
 const scaleSliderEl = document.getElementById('scale-slider') as HTMLInputElement;
 const scaleValueEl = document.getElementById('scale-value') as HTMLButtonElement;
 const opacitySliderEl = document.getElementById('opacity-slider') as HTMLInputElement | null;
 const opacityValueEl = document.getElementById('opacity-value') as HTMLButtonElement | null;
+const volumeSliderEl = document.getElementById('volume-slider') as HTMLInputElement | null;
+const volumeValueEl = document.getElementById('volume-value') as HTMLButtonElement | null;
+const btnVolumeMuteEl = document.getElementById('btn-volume-mute') as HTMLButtonElement | null;
+const btnHeaderMuteEl = document.getElementById('btn-header-mute') as HTMLButtonElement | null;
 const tailModeBadgeEl = document.getElementById('tail-mode-badge') as HTMLSpanElement;
 const tailKeysCountEl = document.getElementById('tail-keys-count') as HTMLSpanElement;
+const kbSummaryPillEl = document.getElementById('kb-summary-pill') as HTMLSpanElement | null;
+const peripheralsSummaryPillEl = document.getElementById('peripherals-summary-pill') as HTMLSpanElement | null;
+const emotionsSummaryPillEl = document.getElementById('emotions-summary-pill') as HTMLSpanElement | null;
+const treatFedBadgeEl = document.getElementById('treat-fed-badge') as HTMLSpanElement | null;
 const btnOpenTailPickerEl = document.getElementById('btn-open-tail-picker') as HTMLButtonElement | null;
 const langSelectEl = document.getElementById('lang-select') as HTMLSelectElement | null;
+const petStatusBannerEl = document.getElementById('pet-status-banner') as HTMLDivElement | null;
+const petStatusTextEl = document.getElementById('pet-status-text') as HTMLSpanElement | null;
+const btnPetStatusRestoreEl = document.getElementById('btn-pet-status-restore') as HTMLButtonElement | null;
+const displaySelectRowEl = document.getElementById('display-select-row') as HTMLDivElement | null;
+const displaySelectEl = document.getElementById('display-select') as HTMLSelectElement | null;
 const btnHeaderAdminEl = document.getElementById('btn-header-admin') as HTMLButtonElement | null;
 const btnRestartAdminEl = document.getElementById('btn-restart-admin') as HTMLButtonElement | null;
 const adminRestartLabelEl = document.getElementById('admin-restart-label') as HTMLSpanElement | null;
+const swAutostartEl = document.getElementById('sw-autostart') as HTMLButtonElement | null;
+const autostartAdminWrapEl = document.getElementById('autostart-admin-wrap') as HTMLDivElement | null;
+const swAutostartAdminEl = document.getElementById('sw-autostart-admin') as HTMLButtonElement | null;
 const btnMacInputDiagEl = document.getElementById('btn-mac-input-diag') as HTMLButtonElement | null;
 const macInputDiagLabelEl = document.getElementById('mac-input-diag-label') as HTMLSpanElement | null;
 const btnHeaderLockEl = document.getElementById('btn-header-lock') as HTMLButtonElement | null;
@@ -181,6 +300,111 @@ const obsPortPillEl = document.getElementById('obs-port-pill') as HTMLSpanElemen
 const liveCardBodyEl = document.getElementById('live-card-body') as HTMLDivElement | null;
 const btnCheckUpdateEl = document.getElementById('btn-check-update') as HTMLButtonElement | null;
 const lockKbdEl = document.getElementById('lock-kbd') as HTMLElement | null;
+const emotionHotkeysKbdEl = document.getElementById('emotion-hotkeys-kbd') as HTMLElement | null;
+const btnPauseHotkeyEl = document.getElementById('btn-pause-hotkey') as HTMLButtonElement | null;
+const btnPauseHotkeyClearEl = document.getElementById('btn-pause-hotkey-clear') as HTMLButtonElement | null;
+const pauseHotkeyHintEl = document.getElementById('pause-hotkey-hint') as HTMLDivElement | null;
+const nameTagSwitch = document.querySelector<HTMLInputElement>('#nametag-enabled');
+const nameTagRowEl = document.getElementById('nametag-row') as HTMLDivElement | null;
+const nameTagInputEl = document.getElementById('nametag-input') as HTMLInputElement | null;
+const nameTagClearBtnEl = document.getElementById('nametag-clear-btn') as HTMLButtonElement | null;
+const nameTagMatRowEl = document.getElementById('nametag-mat-row') as HTMLDivElement | null;
+
+const STANDALONE_HOTKEY_CODES = new Set([
+  'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12', 'Pause', 'ScrollLock',
+]);
+
+function normalizeKeyboardEventToPauseHotkey(e: KeyboardEvent): string | null {
+  const code = e.code || '';
+  if (
+    !code ||
+    code.startsWith('Control') ||
+    code.startsWith('Alt') ||
+    code.startsWith('Shift') ||
+    code.startsWith('Meta') ||
+    code === 'OSLeft' ||
+    code === 'OSRight'
+  ) {
+    return null;
+  }
+
+  let keyPart: string | null = null;
+  if (/^Key[A-Z]$/.test(code)) {
+    keyPart = code.slice(3);
+  } else if (/^Digit[0-9]$/.test(code)) {
+    keyPart = code.slice(5);
+  } else if (/^F([1-9]|1[0-2])$/.test(code)) {
+    keyPart = code;
+  } else if (
+    code === 'Pause' ||
+    code === 'ScrollLock' ||
+    code === 'Insert' ||
+    code === 'Delete' ||
+    code === 'Home' ||
+    code === 'End' ||
+    code === 'PageUp' ||
+    code === 'PageDown' ||
+    code === 'Space' ||
+    code === 'Backquote' ||
+    code === 'Minus' ||
+    code === 'Equal' ||
+    code === 'BracketLeft' ||
+    code === 'BracketRight' ||
+    code === 'Semicolon' ||
+    code === 'Quote' ||
+    code === 'Comma' ||
+    code === 'Period' ||
+    code === 'Slash' ||
+    code === 'Backslash'
+  ) {
+    keyPart = code;
+  }
+  if (!keyPart) return null;
+
+  const hasCtrl = e.ctrlKey || e.metaKey;
+  const hasAlt = e.altKey;
+  const hasShift = e.shiftKey;
+  if (!STANDALONE_HOTKEY_CODES.has(keyPart) && !hasCtrl && !hasAlt && !hasShift) {
+    return null;
+  }
+
+  const parts: string[] = [];
+  if (hasCtrl) parts.push('Ctrl');
+  if (hasAlt) parts.push('Alt');
+  if (hasShift) parts.push('Shift');
+  parts.push(keyPart);
+  return parts.join('+');
+}
+
+function renderPauseHotkeyUI(): void {
+  const spec = (settings.pauseHotkey ?? '').trim();
+  if (btnPauseHotkeyEl) {
+    btnPauseHotkeyEl.classList.toggle('is-recording', recordingPauseHotkey);
+    btnPauseHotkeyEl.classList.toggle('is-unset', !recordingPauseHotkey && !spec);
+    btnPauseHotkeyEl.classList.toggle(
+      'is-conflict',
+      !recordingPauseHotkey && Boolean(spec) && pauseHotkeyStatus === 'conflict',
+    );
+    if (recordingPauseHotkey) {
+      btnPauseHotkeyEl.textContent = t('menu.pause_hotkey_recording');
+    } else if (spec) {
+      btnPauseHotkeyEl.textContent = isMacPlatform()
+        ? spec.replace(/Ctrl/g, '⌃').replace(/Alt/g, '⌥').replace(/Shift/g, '⇧')
+        : spec;
+    } else {
+      btnPauseHotkeyEl.textContent = t('menu.pause_hotkey_unset');
+    }
+  }
+  if (btnPauseHotkeyClearEl) {
+    btnPauseHotkeyClearEl.classList.toggle('hidden', !spec && !recordingPauseHotkey);
+    btnPauseHotkeyClearEl.setAttribute('aria-label', t('menu.pause_hotkey_clear'));
+  }
+  if (pauseHotkeyHintEl) {
+    const showConflict = !recordingPauseHotkey && Boolean(spec) && pauseHotkeyStatus === 'conflict';
+    pauseHotkeyHintEl.classList.toggle('hidden', !showConflict);
+    pauseHotkeyHintEl.textContent = showConflict ? t('menu.pause_hotkey_conflict') : '';
+  }
+}
 
 function formatBreedPillLabel(cat: CatSkinConfig): string {
   const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
@@ -197,8 +421,7 @@ function formatHeaderCatName(cat: CatSkinConfig): string {
     cat.emoji && displayName.startsWith(cat.emoji)
       ? displayName.slice(cat.emoji.length).trimStart()
       : displayName;
-  void emoji;
-  return `DesktopPet · ${bareName}`;
+  return `${emoji} KuroCat · ${bareName}`;
 }
 
 function switchTab(nextTab: MenuTabId): void {
@@ -248,25 +471,8 @@ function updateScaleSliderVisual(scaleVal: number): void {
   }
 }
 
-function updatePetCareUI(state: PetCareState): void {
-  const setBar = (id: string, val: number, invert = false): void => {
-    const el = document.getElementById('pc-' + id);
-    if (!el) return;
-    const v = invert ? 100 - val : val;
-    el.style.width = Math.max(3, v).toFixed(0) + '%';
-    el.classList.toggle('pc-bad', v <= 22);
-    el.classList.toggle('pc-warn', v > 22 && v <= 45);
-  };
-  setBar('hunger', state.hunger, true);
-  setBar('thirst', state.thirst, true);
-  setBar('mood', state.mood);
-  setBar('energy', state.energy);
-  setBar('clean', state.clean);
-  const hint = document.getElementById('pet-care-hint');
-  if (hint) hint.textContent = petCareWarning(state) ? '需要照顾！' : '状态良好';
-}
-
-function normalizeOpacity(opacityVal: number | undefined): number {  if (typeof opacityVal !== 'number' || !Number.isFinite(opacityVal)) return 1;
+function normalizeOpacity(opacityVal: number | undefined): number {
+  if (typeof opacityVal !== 'number' || !Number.isFinite(opacityVal)) return 1;
   const normalized = opacityVal >= 10 && opacityVal <= 100 ? opacityVal / 100 : opacityVal;
   return Math.max(0.2, Math.min(1, normalized));
 }
@@ -283,35 +489,147 @@ function updateOpacitySliderVisual(opacityVal: number | undefined): void {
   }
 }
 
+function normalizeVolume(volumeVal: number | undefined): number {
+  if (typeof volumeVal !== 'number' || !Number.isFinite(volumeVal)) return 1;
+  const normalized = volumeVal >= 10 && volumeVal <= 100 ? volumeVal / 100 : volumeVal;
+  return Math.max(0, Math.min(1, normalized));
+}
+
+function updateVolumeSliderVisual(volumeVal: number | undefined, mutedFlag: boolean | undefined): void {
+  const norm = normalizeVolume(volumeVal);
+  const pctNum = Math.round(norm * 100);
+  const effectivelyMuted = Boolean(mutedFlag) || pctNum === 0;
+  if (volumeSliderEl) {
+    volumeSliderEl.value = String(pctNum);
+    volumeSliderEl.style.setProperty('--pct', `${pctNum}%`);
+    volumeSliderEl.classList.toggle('is-muted', effectivelyMuted);
+  }
+  if (volumeValueEl) {
+    volumeValueEl.textContent = effectivelyMuted ? t('menu.muted_short') : `${pctNum}%`;
+    volumeValueEl.classList.toggle('is-muted', effectivelyMuted);
+  }
+  if (btnVolumeMuteEl) {
+    btnVolumeMuteEl.classList.toggle('is-muted', effectivelyMuted);
+    btnVolumeMuteEl.setAttribute('aria-pressed', effectivelyMuted ? 'true' : 'false');
+  }
+  if (btnHeaderMuteEl) {
+    btnHeaderMuteEl.classList.toggle('is-muted', effectivelyMuted);
+    btnHeaderMuteEl.setAttribute('aria-pressed', effectivelyMuted ? 'true' : 'false');
+  }
+}
+
 function renderBreedPills(): void {
   if (!breedPillsEl) return;
+
+  if (breedCountEl) {
+    breedCountEl.textContent = String(catList.length);
+  }
+  if (breedCardEl) {
+    breedCardEl.classList.toggle('is-collapsed', breedCollapsed);
+  }
+  if (btnBreedCollapseEl) {
+    btnBreedCollapseEl.setAttribute('aria-expanded', breedCollapsed ? 'false' : 'true');
+  }
+
+  const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
+  if (breedActivePreviewEl) {
+    breedActivePreviewEl.textContent = activeCat ? formatBreedPillLabel(activeCat) : '';
+    breedActivePreviewEl.classList.toggle('hidden', !breedCollapsed || !activeCat);
+  }
+
   breedPillsEl.innerHTML = '';
+
+  let activeBtn: HTMLButtonElement | null = null;
   for (const cat of catList) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'breed-pill';
     btn.dataset.breed = cat.id;
     const label = formatBreedPillLabel(cat);
-    const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
-    const emoji = cat.emoji || '🐱';
-    const bareName = displayName.startsWith(emoji)
-      ? displayName.slice(emoji.length).trimStart() || displayName
-      : displayName.replace(/^[^\u4e00-\u9fffA-Za-z]+/, '').trim() || displayName;
-
-    // 大图标卡片：上面一个大 emoji，下面动物名字，点起来比原来的文字芯片好按。
-    const icon = document.createElement('span');
-    icon.className = 'breed-icon';
-    icon.textContent = emoji;
-    const name = document.createElement('span');
-    name.className = 'breed-name';
-    name.textContent = bareName;
-    btn.append(icon, name);
     btn.title = label;
-    const accent = cat.accentColor || (cat.id === 'ragdoll' ? '#7ac7ff' : '#c8f538');
-    btn.style.setProperty('--pill-accent', accent);
-    btn.classList.toggle('active', cat.id === settings.catBreed);
+
+    const swatch = document.createElement('span');
+    swatch.className = 'breed-swatch';
+    swatch.style.background = cat.furColor || cat.accentColor || '#c8f538';
+    btn.appendChild(swatch);
+
+    const text = document.createElement('span');
+    text.className = 'breed-pill-label';
+    text.textContent = label;
+    btn.appendChild(text);
+
+    if (cat.builtin === false) {
+      const dot = document.createElement('span');
+      dot.className = 'breed-custom-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      dot.textContent = '✦';
+      btn.appendChild(dot);
+    }
+
+    // Local dark appearance keeps a single persimmon UI accent; the cat's
+    // own accentColor still drives its in-game features.
+    btn.style.setProperty('--pill-accent', '#ff7a4d');
+    const isActive = cat.id === settings.catBreed;
+    btn.classList.toggle('active', isActive);
+    if (isActive) activeBtn = btn;
     breedPillsEl.appendChild(btn);
   }
+
+  if (!breedCollapsed && shouldScrollActiveBreed && activeBtn) {
+    shouldScrollActiveBreed = false;
+    requestAnimationFrame(() => {
+      activeBtn?.scrollIntoView({ block: 'nearest' });
+    });
+  }
+}
+
+function syncInteractCollapseUI(): void {
+  const kbLayout: KeyboardLayoutId = normalizeKeyboardLayout(settings.keyboardLayout);
+  const kbLabelKey =
+    kbLayout === '98'
+      ? 'menu.kb_98_short'
+      : kbLayout === '108'
+        ? 'menu.kb_108_short'
+        : kbLayout === 'macbook'
+          ? 'menu.kb_macbook'
+          : 'menu.kb_65_short';
+  const orientKey = settings.keyboardOrientation === 'viewer' ? 'menu.kb_viewer' : 'menu.kb_cat';
+  if (kbSummaryPillEl) {
+    kbSummaryPillEl.textContent = `${t(kbLabelKey)} · ${t(orientKey)}`;
+    kbSummaryPillEl.classList.toggle('hidden', !interactCollapsed.keyboard);
+  }
+
+  const tailMode: TailKeyMode =
+    settings.tailKeyMode === 'custom' ||
+    settings.tailKeyMode === 'edge' ||
+    settings.tailKeyMode === 'off'
+      ? settings.tailKeyMode
+      : 'smart';
+  const tailIds = Array.isArray(settings.tailKeyIds) ? settings.tailKeyIds : [...DEFAULT_TAIL_KEY_IDS];
+  if (peripheralsSummaryPillEl) {
+    peripheralsSummaryPillEl.textContent =
+      tailMode === 'custom'
+        ? `${t('menu.tail_badge_custom')} · ${t('menu.tail_keys_count', { count: tailIds.length })}`
+        : t(`menu.tail_badge_${tailMode}`);
+    peripheralsSummaryPillEl.classList.toggle('hidden', !interactCollapsed.peripherals);
+  }
+
+  if (emotionsSummaryPillEl) {
+    emotionsSummaryPillEl.classList.toggle('hidden', !interactCollapsed.emotions);
+  }
+
+  (Object.keys(interactCollapsed) as InteractSectionId[]).forEach((sectionId) => {
+    const collapsed = interactCollapsed[sectionId];
+    const card = document.querySelector<HTMLElement>(`[data-collapse-card="${sectionId}"]`);
+    const btn = document.querySelector<HTMLButtonElement>(`[data-collapse-toggle="${sectionId}"]`);
+    if (card) card.classList.toggle('is-collapsed', collapsed);
+    if (btn) btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  });
+}
+
+function normalizeTreatFlavor(raw: string | undefined): TreatFlavor {
+  if (raw === 'chicken' || raw === 'salmon' || raw === 'bonito') return raw;
+  return 'tuna';
 }
 
 function setToggleSwitch(id: string, on: boolean): void {
@@ -321,204 +639,64 @@ function setToggleSwitch(id: string, on: boolean): void {
   el.setAttribute('aria-checked', on ? 'true' : 'false');
 }
 
-/* ---------------- 互动模块：定时提醒 ---------------- */
+function syncPetRuntimeUI(): void {
+  setToggleSwitch('sw-pet-visible', petRuntimeStatus.visible && !petRuntimeStatus.pausedGuard);
+  setToggleSwitch('sw-pause-guard', petRuntimeStatus.pausedGuard);
 
-let reminderList: Reminder[] = [];
-let reminderRepeat: ReminderRepeat = 'once';
-let reminderScheduler: ReminderScheduler | null = null;
-let reminderCountdownTimer: number | null = null;
-
-function reminderEls() {
-  return {
-    list: document.getElementById('reminder-list'),
-    empty: document.getElementById('reminder-empty'),
-    next: document.getElementById('reminder-next'),
-    time: document.getElementById('reminder-time') as HTMLInputElement | null,
-    text: document.getElementById('reminder-text') as HTMLInputElement | null,
-  };
+  if (petStatusBannerEl) {
+    const showBanner = petRuntimeStatus.pausedGuard || !petRuntimeStatus.visible;
+    petStatusBannerEl.classList.toggle('hidden', !showBanner);
+    petStatusBannerEl.classList.toggle('is-paused', petRuntimeStatus.pausedGuard);
+    if (petStatusTextEl) {
+      const statusText = t(
+        petRuntimeStatus.pausedGuard ? 'menu.pet_paused_banner' : 'menu.pet_hidden_banner',
+      );
+      petStatusTextEl.textContent = statusText;
+      petStatusTextEl.title = statusText;
+    }
+    if (btnPetStatusRestoreEl) {
+      btnPetStatusRestoreEl.textContent = t(
+        petRuntimeStatus.pausedGuard ? 'menu.resume_pet_btn' : 'menu.show_pet_btn',
+      );
+    }
+  }
 }
 
-function fmtRelative(sec: number): string {
-  if (sec < 60) return `${sec} 秒后`;
-  const min = Math.round(sec / 60);
-  if (min < 60) return `${min} 分钟后`;
-  const h = Math.floor(min / 60);
-  return `${h} 小时 ${min % 60} 分后`;
+function syncDisplaySelectTooltip(): void {
+  if (!displaySelectEl) return;
+  const selectedOpt = displaySelectEl.options[displaySelectEl.selectedIndex];
+  displaySelectEl.title = selectedOpt?.textContent ?? '';
 }
 
-function renderReminderNext(): void {
-  const { next } = reminderEls();
-  if (!next) return;
-  const sec = reminderScheduler?.nextIn() ?? null;
-  if (sec === null) {
-    next.textContent = '未设置';
+function syncDisplaySelectorUI(): void {
+  if (!displaySelectRowEl || !displaySelectEl) return;
+  const shouldShow =
+    displaySelectorState.supported &&
+    (displaySelectorState.displays.length > 1 || Boolean(displaySelectorState.selectedId));
+  displaySelectRowEl.classList.toggle('hidden', !shouldShow);
+  if (!shouldShow) {
+    displaySelectEl.title = '';
     return;
   }
-  next.textContent = fmtRelative(sec);
-}
 
-function renderReminderList(): void {
-  const { list, empty } = reminderEls();
-  if (!list) return;
-  list.innerHTML = '';
-  const sorted = sortReminders(reminderList);
-  if (sorted.length === 0) {
-    empty?.classList.remove('hidden');
-  } else {
-    empty?.classList.add('hidden');
-  }
-  for (const r of sorted) {
-    const row = document.createElement('div');
-    row.className = 'reminder-item' + (r.enabled ? '' : ' is-off');
-    row.dataset.remid = r.id;
+  const currentVal = displaySelectorState.selectedId ?? '';
+  displaySelectEl.innerHTML = '';
 
-    const time = document.createElement('span');
-    time.className = 'reminder-item-time';
-    time.textContent = r.time;
+  const freeOpt = document.createElement('option');
+  freeOpt.value = '';
+  freeOpt.textContent = t('menu.display_free');
+  displaySelectEl.appendChild(freeOpt);
 
-    const main = document.createElement('span');
-    main.className = 'reminder-item-main';
-    const txt = document.createElement('span');
-    txt.className = 'reminder-item-text';
-    txt.textContent = r.text;
-    const tag = document.createElement('span');
-    tag.className = 'reminder-item-tag';
-    tag.textContent = r.repeat === 'daily' ? '每天重复' : '仅一次';
-    main.append(txt, tag);
-
-    const actions = document.createElement('span');
-    actions.className = 'reminder-item-actions';
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'reminder-mini-toggle' + (r.enabled ? ' is-on' : '');
-    toggle.title = r.enabled ? '关闭这条提醒' : '开启这条提醒';
-    toggle.dataset.remtoggle = r.id;
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'reminder-del';
-    del.textContent = '✕';
-    del.title = '删除这条提醒';
-    del.dataset.remdel = r.id;
-    actions.append(toggle, del);
-
-    row.append(time, main, actions);
-    list.appendChild(row);
-  }
-  renderReminderNext();
-}
-
-function persistReminders(): void {
-  saveReminders(reminderList);
-  renderReminderList();
-  reminderScheduler?.tickNow();
-}
-
-function addReminderFromForm(): void {
-  const { time, text } = reminderEls();
-  if (!time) return;
-  const t = time.value || '09:00';
-  const body = (text?.value || '').trim() || '时间到啦';
-  reminderList.push(
-    normalizeReminder({
-      time: t,
-      text: body,
-      repeat: reminderRepeat,
-      enabled: true,
-    }),
-  );
-  if (text) text.value = '';
-  persistReminders();
-}
-
-/**
- * 到点：让主窗口跑到屏幕中间，并让桌宠弹出大字提醒。
- * 桌宠窗口不在菜单里，靠 Tauri 事件通知。
- */
-async function fireReminder(r: Reminder): Promise<void> {
-  // 记录已触发，避免同日重复
-  const now = new Date();
-  const ymd = `${now.getFullYear()}-${`${now.getMonth() + 1}`.padStart(2, '0')}-${`${now.getDate()}`.padStart(2, '0')}`;
-  reminderList = reminderList.map((x) =>
-    x.id === r.id ? { ...x, lastFired: r.repeat === 'once' ? ymd : ymd } : x,
-  );
-  saveReminders(reminderList);
-  renderReminderList();
-
-  if (!inTauri) return;
-  try {
-    // 1) 桌宠跑到屏幕正中
-    await invoke('move_pet_to_center');
-    // 2) 通知主窗口展示提醒大字
-    await emit('kuro-reminder-fire', { text: r.text, time: r.time });
-  } catch {
-    // 忽略：窗口移动失败也要尽量把提示送达
-    try {
-      await emit('kuro-reminder-fire', { text: r.text, time: r.time });
-    } catch {
-      /* ignore */
-    }
-  }
-}
-
-function initReminders(): void {
-  reminderList = loadReminders();
-  reminderScheduler = createReminderScheduler(() => reminderList);
-  reminderScheduler.start((r) => {
-    void fireReminder(r);
-  });
-
-  const addBtn = document.getElementById('reminder-add');
-  addBtn?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    addReminderFromForm();
-  });
-
-  const textInput = document.getElementById('reminder-text') as HTMLInputElement | null;
-  textInput?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      addReminderFromForm();
-    }
-  });
-
-  // 重复方式切换
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-remrepeat]')) {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      reminderRepeat = btn.dataset.remrepeat === 'daily' ? 'daily' : 'once';
-      for (const b of document.querySelectorAll<HTMLButtonElement>('[data-remrepeat]')) {
-        b.classList.toggle('active', b === btn);
-      }
-    });
+  for (const d of displaySelectorState.displays) {
+    const opt = document.createElement('option');
+    opt.value = d.id;
+    const role = d.primary ? t('menu.display_primary') : t('menu.display_nth', { n: d.index });
+    opt.textContent = d.name ? `${d.name} (${role})` : role;
+    displaySelectEl.appendChild(opt);
   }
 
-  // 列表内：开关键 / 删除（委托到列表容器）
-  const list = document.getElementById('reminder-list');
-  list?.addEventListener('click', (e) => {
-    const target = e.target as HTMLElement;
-    const toggle = target.closest<HTMLElement>('[data-remtoggle]');
-    if (toggle) {
-      e.stopPropagation();
-      const id = toggle.dataset.remtoggle!;
-      reminderList = reminderList.map((x) => (x.id === id ? { ...x, enabled: !x.enabled } : x));
-      persistReminders();
-      return;
-    }
-    const del = target.closest<HTMLElement>('[data-remdel]');
-    if (del) {
-      e.stopPropagation();
-      const id = del.dataset.remdel!;
-      reminderList = reminderList.filter((x) => x.id !== id);
-      persistReminders();
-    }
-  });
-
-  renderReminderList();
-
-  // 每 20 秒刷新一次「还有多久」的倒计时文案
-  if (reminderCountdownTimer === null) {
-    reminderCountdownTimer = window.setInterval(renderReminderNext, 20_000);
-  }
+  displaySelectEl.value = currentVal;
+  syncDisplaySelectTooltip();
 }
 
 function syncUI(): void {
@@ -528,15 +706,22 @@ function syncUI(): void {
   if (lockKbdEl) {
     lockKbdEl.textContent = isMacPlatform() ? 'Option' : 'Alt';
   }
+  const macModPrefix = isMacPlatform() ? '⌥⇧' : 'Alt+Shift+';
+  if (emotionHotkeysKbdEl) {
+    emotionHotkeysKbdEl.textContent = `${macModPrefix}1~6`;
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-emotion]').forEach((btn) => {
+    const key = btn.dataset.hotkey;
+    if (key) {
+      btn.title = `${macModPrefix}${key}`;
+    }
+  });
 
   setToggleSwitch('sw-privacy', settings.privacyPasswordGuard !== false);
-  setToggleSwitch('sw-companion-bond', settings.companionBond !== false);
-  setToggleSwitch('sw-companion-ambient', settings.companionAmbient !== false);
-  setToggleSwitch('sw-companion-proactive', settings.companionProactive === true);
-  setToggleSwitch('sw-companion-typing', settings.companionTypingSemantics === true);
   setToggleSwitch('sw-bubbles', settings.showKeyBubbles);
   setToggleSwitch('sw-lock', settings.clickThroughLocked);
   setToggleSwitch('sw-sound', settings.soundEnabled);
+  setToggleSwitch('sw-idle-purr', Boolean(settings.idlePurrEnabled));
   setToggleSwitch('sw-typing-sound', Boolean(settings.typingSoundEnabled));
   setToggleSwitch('sw-system-monitor', settings.systemMonitorEnabled !== false);
   setToggleSwitch('sw-sys-cpu', settings.systemShowCpu !== false);
@@ -550,6 +735,7 @@ function syncUI(): void {
   const sysStyle = settings.systemStyle || 'classic';
   document.querySelectorAll<HTMLButtonElement>('[data-sysstyle]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.sysstyle === sysStyle);
+    btn.disabled = settings.systemMonitorEnabled === false;
   });
   const sysInterval = String(
     settings.systemMonitorInterval === 2 || settings.systemMonitorInterval === 5
@@ -558,9 +744,20 @@ function syncUI(): void {
   );
   document.querySelectorAll<HTMLButtonElement>('[data-sysinterval]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.sysinterval === sysInterval);
+    btn.disabled = settings.systemMonitorEnabled === false;
   });
+  setToggleSwitch('sw-switch-animation', settings.laoWuHandover !== false);
+  setToggleSwitch('sw-emotion-hotkeys', settings.expressionHotkeys !== false);
   setToggleSwitch('sw-top', settings.alwaysOnTop);
+  setToggleSwitch('sw-yield-fullscreen', Boolean(settings.yieldOnFullscreen));
   setToggleSwitch('sw-autostart', settings.autostart);
+  setToggleSwitch('sw-autostart-admin', Boolean(settings.autostart && settings.autostartAdmin));
+  renderPauseHotkeyUI();
+  if (autostartAdminWrapEl) {
+    autostartAdminWrapEl.classList.toggle('hidden', !adminStatus.supported);
+  }
+  syncPetRuntimeUI();
+  syncDisplaySelectorUI();
   setToggleSwitch('sw-mcp', settings.mcpEnabled);
   setToggleSwitch('sw-obs', Boolean(settings.obsEnabled));
   setToggleSwitch('sw-obs-hide', Boolean(settings.obsEnabled && settings.obsHidePet));
@@ -574,13 +771,23 @@ function syncUI(): void {
 
   const adminText = t(adminStatus.elevated ? 'menu.admin_ready' : 'menu.admin_restart');
   const macDiagText = t('menu.mac_input_diag');
-  const showHeaderShield = adminStatus.supported || Boolean(adminStatus.macInputDiag);
+  const waylandDiagText = t('menu.wayland_input_hint');
+  const showWaylandDiag = !adminStatus.supported && !adminStatus.macInputDiag && Boolean(adminStatus.linuxWaylandInputHint);
+  const showHeaderShield = adminStatus.supported || Boolean(adminStatus.macInputDiag) || showWaylandDiag;
   if (btnHeaderAdminEl) {
     btnHeaderAdminEl.classList.toggle('hidden', !showHeaderShield);
     btnHeaderAdminEl.classList.toggle('is-elevated', adminStatus.supported && adminStatus.elevated);
     btnHeaderAdminEl.disabled = adminStatus.supported && adminStatus.elevated;
-    btnHeaderAdminEl.dataset.action = adminStatus.supported ? 'restart-admin' : 'mac-input-diag';
-    const headerTip = adminStatus.supported ? adminText : macDiagText;
+    btnHeaderAdminEl.dataset.action = adminStatus.supported
+      ? 'restart-admin'
+      : adminStatus.macInputDiag
+        ? 'mac-input-diag'
+        : 'wayland-input-hint';
+    const headerTip = adminStatus.supported
+      ? adminText
+      : adminStatus.macInputDiag
+        ? macDiagText
+        : waylandDiagText;
     btnHeaderAdminEl.title = headerTip;
     btnHeaderAdminEl.setAttribute('aria-label', headerTip);
   }
@@ -594,11 +801,13 @@ function syncUI(): void {
     adminRestartLabelEl.textContent = adminText;
   }
   if (btnMacInputDiagEl) {
-    btnMacInputDiagEl.classList.toggle('hidden', !adminStatus.macInputDiag);
-    btnMacInputDiagEl.title = macDiagText;
+    const showDiagBtn = Boolean(adminStatus.macInputDiag) || showWaylandDiag;
+    btnMacInputDiagEl.classList.toggle('hidden', !showDiagBtn);
+    btnMacInputDiagEl.dataset.action = adminStatus.macInputDiag ? 'mac-input-diag' : 'wayland-input-hint';
+    btnMacInputDiagEl.title = adminStatus.macInputDiag ? macDiagText : waylandDiagText;
   }
   if (macInputDiagLabelEl) {
-    macInputDiagLabelEl.textContent = macDiagText;
+    macInputDiagLabelEl.textContent = adminStatus.macInputDiag ? macDiagText : waylandDiagText;
   }
 
   // Conditionally reveal MCP, OBS & Live Capture bodies only when enabled
@@ -646,18 +855,18 @@ function syncUI(): void {
   if (!opacitySliderDragging) {
     updateOpacitySliderVisual(settings.opacity);
   }
+  if (!volumeSliderDragging) {
+    updateVolumeSliderVisual(settings.soundVolume, settings.soundMuted);
+  }
 
-  const kbLayout: KeyboardLayoutId = settings.keyboardLayout === '108' ? '108' : '65';
+  const kbLayout: KeyboardLayoutId = normalizeKeyboardLayout(settings.keyboardLayout);
   const kbOrient: KeyboardOrientation = settings.keyboardOrientation === 'viewer' ? 'viewer' : 'cat';
+  syncDeskOptions(settings, isMacPlatform(), padUnavailable);
   document.querySelectorAll<HTMLButtonElement>('[data-kblayout]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.kblayout === kbLayout);
   });
   document.querySelectorAll<HTMLButtonElement>('[data-kborient]').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.kborient === kbOrient);
-  });
-  const kbTheme = normalizeKeyboardTheme(settings.keyboardTheme);
-  document.querySelectorAll<HTMLButtonElement>('[data-kbtheme]').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.kbtheme === kbTheme);
   });
 
   const fpsCap = settings.fpsCap === 30 ? '30' : '0';
@@ -690,6 +899,22 @@ function syncUI(): void {
     btnOpenTailPickerEl.classList.toggle('hidden', tailMode !== 'custom');
   }
 
+  const treatFlavor = normalizeTreatFlavor(settings.treatFlavor);
+  document.querySelectorAll<HTMLButtonElement>('[data-treatflavor]').forEach((btn) => {
+    const isActive = btn.dataset.treatflavor === treatFlavor;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+  });
+  if (treatFedBadgeEl) {
+    const fedCount = typeof settings.treatFedCount === 'number' && Number.isFinite(settings.treatFedCount)
+      ? Math.max(0, Math.floor(settings.treatFedCount))
+      : 0;
+    treatFedBadgeEl.textContent = t('menu.treat_fed_count', { count: fedCount });
+    treatFedBadgeEl.classList.toggle('hidden', fedCount <= 0);
+  }
+
+  syncInteractCollapseUI();
+
   const activeCat = catList.find((c) => c.id === settings.catBreed) ?? catList[0];
   renderBreedPills();
 
@@ -711,18 +936,49 @@ function syncUI(): void {
   });
 
   const isDafeiyu = settings.catBreed === 'dafeiyu';
-  const styleCardEl = document.getElementById('style-card');
-  if (styleCardEl) {
-    styleCardEl.classList.toggle('hidden', isDafeiyu);
-  }
-  const renderModeRowEl = document.getElementById('render-mode-row');
-  if (renderModeRowEl) {
-    renderModeRowEl.classList.toggle('hidden', isDafeiyu);
-  }
+  const curBreedId = (settings.catBreed || 'black').trim();
+  const activeTagEntry: CatNameTagEntry = resolveCatNameTagEntry(
+    curBreedId,
+    settings.catNameTags,
+    activeCat?.name,
+    activeCat?.builtin !== false,
+  );
+  const breedSwitched = lastSyncedTagBreed !== curBreedId;
+  lastSyncedTagBreed = curBreedId;
+
+  document.getElementById('style-card')?.classList.toggle('hidden', isDafeiyu);
+  document.getElementById('render-mode-row')?.classList.toggle('hidden', isDafeiyu);
+  document.getElementById('treat-card')?.classList.toggle('hidden', isDafeiyu);
   const collarRowEl = document.getElementById('collar-row');
   if (collarRowEl) {
-    collarRowEl.classList.toggle('hidden', renderMode === '2d' || isDafeiyu);
+    collarRowEl.classList.toggle('hidden', isDafeiyu);
   }
+  if (nameTagSwitch) nameTagSwitch.checked = !activeTagEntry.hidden;
+  if (nameTagInputEl?.parentElement) nameTagInputEl.parentElement.hidden = !!activeTagEntry.hidden;
+  if (nameTagRowEl) {
+    nameTagRowEl.classList.toggle('hidden', isDafeiyu);
+  }
+  if (
+    nameTagInputEl &&
+    (breedSwitched || (!nameTagComposing && document.activeElement !== nameTagInputEl))
+  ) {
+    nameTagInputEl.value = activeTagEntry.name;
+  }
+  if (nameTagClearBtnEl) {
+    const displayedVal = nameTagInputEl ? nameTagInputEl.value.trim() : activeTagEntry.name;
+    nameTagClearBtnEl.classList.toggle('hidden', displayedVal.length === 0);
+  }
+  if (nameTagMatRowEl) {
+    nameTagMatRowEl.classList.toggle(
+      'hidden',
+      isDafeiyu || !!activeTagEntry.hidden || activeTagEntry.name.length === 0 || collarColor === 'none',
+    );
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-tagmat]').forEach((btn) => {
+    const isActive = btn.dataset.tagmat === activeTagEntry.material;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-checked', isActive ? 'true' : 'false');
+  });
 
   const headphoneMode =
     settings.headphoneMode === 'auto' || settings.headphoneMode === 'on'
@@ -736,10 +992,41 @@ function syncUI(): void {
     headphoneRowEl.classList.toggle('hidden', isDafeiyu);
   }
 
+  const tabletMode =
+    settings.tabletMode === 'mouse' || settings.tabletMode === 'tablet'
+      ? settings.tabletMode
+      : 'auto';
+  document.querySelectorAll<HTMLButtonElement>('[data-tabletmode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tabletmode === tabletMode);
+  });
+  const tabletRowEl = document.getElementById('tablet-row');
+  if (tabletRowEl) {
+    tabletRowEl.classList.toggle('hidden', isDafeiyu);
+  }
+
+  const gamepadMode =
+    settings.gamepadMode === 'off' || settings.gamepadMode === 'on'
+      ? settings.gamepadMode
+      : 'auto';
+  document.querySelectorAll<HTMLButtonElement>('[data-gamepadmode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.gamepadmode === gamepadMode);
+  });
+
+  const eyeGazeMode: 'screen' | 'window' = settings.eyeGazeMode === 'window' ? 'window' : 'screen';
+  document.querySelectorAll<HTMLButtonElement>('[data-eyegazemode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.eyegazemode === eyeGazeMode);
+  });
+  document.getElementById('eye-gaze-row')?.classList.toggle('hidden', isDafeiyu);
+  document.getElementById('eye-gaze-divider')?.classList.toggle('hidden', isDafeiyu);
+  const gamepadRowEl = document.getElementById('gamepad-row');
+  if (gamepadRowEl) {
+    gamepadRowEl.classList.toggle('hidden', isDafeiyu);
+  }
+
   const headerEl = document.getElementById('menu-header');
   if (headerEl && activeCat) {
     headerEl.textContent = formatHeaderCatName(activeCat);
-    headerEl.style.color = activeCat.accentColor || '#c8f538';
+    headerEl.style.color = '#ff7a4d';
   }
 
   if (!updateBusy) {
@@ -758,6 +1045,31 @@ async function applySettingsPatch(patch: Partial<AppSettings>): Promise<void> {
     syncUI();
   } catch (err) {
     console.error('Failed to update settings:', err);
+  }
+}
+
+let autostartBusy = false;
+
+async function applyAutostartMode(nextAutostart: boolean, nextAdmin: boolean): Promise<void> {
+  if (autostartBusy) return;
+  autostartBusy = true;
+  if (swAutostartEl) swAutostartEl.disabled = true;
+  if (swAutostartAdminEl) swAutostartAdminEl.disabled = true;
+  try {
+    const updated = await invoke<AppSettings>('set_autostart_mode', {
+      autostart: nextAutostart,
+      autostartAdmin: nextAutostart && nextAdmin,
+    });
+    settings = { ...settings, ...updated };
+    syncUI();
+  } catch (err) {
+    // UAC cancelled or OS denied: refresh UI from honest backend state
+    console.warn('Autostart mode change aborted:', err);
+    syncUI();
+  } finally {
+    autostartBusy = false;
+    if (swAutostartEl) swAutostartEl.disabled = false;
+    if (swAutostartAdminEl) swAutostartAdminEl.disabled = false;
   }
 }
 
@@ -883,21 +1195,11 @@ async function triggerManualUpdateCheck(): Promise<void> {
   try {
     const info = await invoke<UpdateInfo>('check_for_update');
     updateBusy = false;
-    cachedUpdateInfo = info;
-    if (info.checkDegraded) {
-      // No raw "服务器返回 HTTP 403" / "Retry": the footer now opens the
-      // release page directly so the user can still check manually.
-      updateCheckDegradedUrl = info.releaseUrl || DESKTOPPET_RELEASES_PAGE;
-      renderFooterUpdateState(
-        info.hasUpdate ? `↗ v${info.latestVersion}` : '↗ 打开发布页',
-        false,
-      );
-      return;
-    }
-    updateCheckDegradedUrl = null;
     if (info.hasUpdate) {
+      cachedUpdateInfo = info;
       renderFooterUpdateState(`⬆ ${t('menu.update_ready', { ver: info.latestVersion })}`, true);
     } else {
+      cachedUpdateInfo = info;
       renderFooterUpdateState(`✓ v${info.currentVersion}`, false);
       setTimeout(() => {
         renderFooterUpdateState();
@@ -905,13 +1207,15 @@ async function triggerManualUpdateCheck(): Promise<void> {
     }
   } catch {
     updateBusy = false;
-    updateCheckDegradedUrl = DESKTOPPET_RELEASES_PAGE;
-    renderFooterUpdateState('↗ 打开发布页', false);
+    renderFooterUpdateState('⚠ Retry', false);
+    setTimeout(() => {
+      renderFooterUpdateState();
+    }, 2200);
   }
 }
 
 async function bootstrap(): Promise<void> {
-  if (isMacPlatform()) {
+  if (!isWindowsPlatform()) {
     const shortcutBtn = document.getElementById('btn-desktop-shortcut');
     if (shortcutBtn) shortcutBtn.classList.add('hidden');
     const actionRow = document.getElementById('sys-action-row');
@@ -935,12 +1239,42 @@ async function bootstrap(): Promise<void> {
       return;
     }
 
+    const collapseBtn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-collapse-toggle]');
+    if (collapseBtn) {
+      const section = collapseBtn.dataset.collapseToggle as InteractSectionId | undefined;
+      if (section && section in interactCollapsed) {
+        interactCollapsed[section] = !interactCollapsed[section];
+        saveInteractCollapsed(interactCollapsed);
+        syncInteractCollapseUI();
+      }
+      return;
+    }
+
     const target = (e.target as HTMLElement).closest<HTMLElement>(
-      '[data-action], [data-breed], [data-rendermode], [data-collar], [data-headphonemode], [data-kblayout], [data-kborient], [data-kbtheme], [data-tailmode], [data-fpscap], [data-sysstyle], [data-sysinterval], [data-livechroma]',
+      '[data-action], [data-emotion], [data-treatflavor], [data-breed], [data-rendermode], [data-collar], [data-tagmat], [data-headphonemode], [data-tabletmode], [data-gamepadmode], [data-eyegazemode], [data-kblayout], [data-kborient], [data-pointer], [data-finish], [data-tailmode], [data-fpscap], [data-sysstyle], [data-sysinterval], [data-livechroma]',
     );
     if (!target) return;
 
     void initReadyPromise.then(() => {
+      const treatFlavorAttr = target.dataset.treatflavor;
+      if (
+        treatFlavorAttr === 'tuna' ||
+        treatFlavorAttr === 'chicken' ||
+        treatFlavorAttr === 'salmon' ||
+        treatFlavorAttr === 'bonito'
+      ) {
+        void applySettingsPatch({ treatFlavor: treatFlavorAttr });
+        return;
+      }
+
+      const emotionAttr = target.dataset.emotion;
+      if (emotionAttr) {
+        target.classList.add('is-fired');
+        window.setTimeout(() => target.classList.remove('is-fired'), 180);
+        void invoke('trigger_pet_emotion', { emotion: emotionAttr }).catch(() => {});
+        return;
+      }
+
       const liveChromaAttr = target.dataset.livechroma;
       if (liveChromaAttr === 'blue' || liveChromaAttr === 'green' || liveChromaAttr === 'magenta') {
         void applySettingsPatch({ liveChromaColor: liveChromaAttr });
@@ -971,6 +1305,24 @@ async function bootstrap(): Promise<void> {
         return;
       }
 
+      const tabletAttr = target.dataset.tabletmode;
+      if (tabletAttr === 'auto' || tabletAttr === 'mouse' || tabletAttr === 'tablet') {
+        void applySettingsPatch({ tabletMode: tabletAttr });
+        return;
+      }
+
+      const gamepadAttr = target.dataset.gamepadmode;
+      if (gamepadAttr === 'auto' || gamepadAttr === 'off' || gamepadAttr === 'on') {
+        void applySettingsPatch({ gamepadMode: gamepadAttr });
+        return;
+      }
+
+      const eyeGazeAttr = target.dataset.eyegazemode;
+      if (eyeGazeAttr === 'screen' || eyeGazeAttr === 'window') {
+        void applySettingsPatch({ eyeGazeMode: eyeGazeAttr });
+        return;
+      }
+
       const renderModeAttr = target.dataset.rendermode;
       if (renderModeAttr === '2d' || renderModeAttr === '3d') {
         void applySettingsPatch({ renderMode: renderModeAttr });
@@ -989,8 +1341,41 @@ async function bootstrap(): Promise<void> {
         return;
       }
 
+      const tagMatAttr = target.dataset.tagmat;
+      if (isNameTagMaterial(tagMatAttr)) {
+        const curId = (settings.catBreed || 'black').trim();
+        if (curId !== 'dafeiyu') {
+          const activeCat = catList.find((c) => c.id === curId) ?? catList[0];
+          const curEntry = resolveCatNameTagEntry(
+            curId,
+            settings.catNameTags,
+            activeCat?.name,
+            activeCat?.builtin !== false,
+          );
+          void applySettingsPatch({
+            catNameTags: {
+              ...(settings.catNameTags ?? {}),
+              [curId]: { ...curEntry, material: tagMatAttr },
+            },
+          });
+        }
+        return;
+      }
+
+      const pointer = target.dataset.pointer;
+      if (pointer === 'mouse' || pointer === 'trackpad') {
+        void applySettingsPatch({ trackpadEnabled: pointer === 'trackpad' });
+        return;
+      }
+
+      const finish = target.dataset.finish;
+      if (finish === 'black' || finish === 'white') {
+        void applySettingsPatch({ whiteKeyboard: finish === 'white' });
+        return;
+      }
+
       const kbLayoutAttr = target.dataset.kblayout;
-      if (kbLayoutAttr === '65' || kbLayoutAttr === '108') {
+      if (isKeyboardLayoutId(kbLayoutAttr)) {
         void applySettingsPatch({ keyboardLayout: kbLayoutAttr });
         return;
       }
@@ -998,12 +1383,6 @@ async function bootstrap(): Promise<void> {
       const kbOrientAttr = target.dataset.kborient;
       if (kbOrientAttr === 'cat' || kbOrientAttr === 'viewer') {
         void applySettingsPatch({ keyboardOrientation: kbOrientAttr });
-        return;
-      }
-
-      const kbThemeAttr = target.dataset.kbtheme;
-      if (kbThemeAttr === 'oat' || kbThemeAttr === 'mist' || kbThemeAttr === 'clay') {
-        void applySettingsPatch({ keyboardTheme: kbThemeAttr });
         return;
       }
 
@@ -1020,26 +1399,34 @@ async function bootstrap(): Promise<void> {
 
       const breedAttr = target.dataset.breed;
       if (breedAttr) {
+        if (nameTagDebounceTimer !== null) {
+          window.clearTimeout(nameTagDebounceTimer);
+          nameTagDebounceTimer = null;
+        }
+        nameTagComposing = false;
         void applySettingsPatch({ catBreed: breedAttr });
         return;
       }
 
       switch (target.dataset.action) {
-        case 'pet-feed':
-        case 'pet-drink':
-        case 'pet-play':
-        case 'pet-bath': {
-          const careAction = target.dataset.action!.replace('pet-', '') as
-            | 'feed'
-            | 'drink'
-            | 'play'
-            | 'bath';
-          // The pet lives in the main window — forward the action through Tauri.
-          void emit('kuro-pet-care-action', careAction).catch(() => {});
-          break;
-        }
         case 'toggle-privacy':
           void applySettingsPatch({ privacyPasswordGuard: !(settings.privacyPasswordGuard !== false) });
+          break;
+        case 'toggle-bubbles':
+          void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
+          break;
+        case 'toggle-lock':
+          void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });
+          closeMenu();
+          break;
+        case 'toggle-sound':
+          void applySettingsPatch({ soundEnabled: !settings.soundEnabled });
+          break;
+        case 'toggle-idle-purr':
+          void applySettingsPatch({ idlePurrEnabled: !settings.idlePurrEnabled });
+          break;
+        case 'toggle-typing-sound':
+          void applySettingsPatch({ typingSoundEnabled: !settings.typingSoundEnabled });
           break;
         case 'toggle-system-monitor':
           void applySettingsPatch({ systemMonitorEnabled: !(settings.systemMonitorEnabled !== false) });
@@ -1056,36 +1443,63 @@ async function bootstrap(): Promise<void> {
         case 'toggle-sys-total':
           void applySettingsPatch({ systemShowSessionTotal: settings.systemShowSessionTotal === false });
           break;
-        case 'toggle-companion-bond':
-          void applySettingsPatch({ companionBond: !(settings.companionBond !== false) });
+        case 'toggle-mute': {
+          const curVol = normalizeVolume(settings.soundVolume);
+          const currentlyMuted = Boolean(settings.soundMuted) || curVol <= 0.001;
+          if (currentlyMuted) {
+            const nextVol = curVol <= 0.001 ? 0.5 : curVol;
+            void invoke('preview_sound_volume', { volume: nextVol, muted: false }).catch(() => {});
+            void applySettingsPatch({ soundMuted: false, soundVolume: nextVol });
+          } else {
+            void invoke('preview_sound_volume', { volume: curVol, muted: true }).catch(() => {});
+            void applySettingsPatch({ soundMuted: true });
+          }
           break;
-        case 'toggle-companion-ambient':
-          void applySettingsPatch({ companionAmbient: !(settings.companionAmbient !== false) });
-          break;
-        case 'toggle-companion-proactive':
-          void applySettingsPatch({ companionProactive: !settings.companionProactive });
-          break;
-        case 'toggle-companion-typing':
-          void applySettingsPatch({ companionTypingSemantics: !settings.companionTypingSemantics });
-          break;
-        case 'toggle-bubbles':
-          void applySettingsPatch({ showKeyBubbles: !settings.showKeyBubbles });
-          break;
-        case 'toggle-lock':
-          void applySettingsPatch({ clickThroughLocked: !settings.clickThroughLocked });
-          closeMenu();
-          break;
-        case 'toggle-sound':
-          void applySettingsPatch({ soundEnabled: !settings.soundEnabled });
-          break;
-        case 'toggle-typing-sound':
-          void applySettingsPatch({ typingSoundEnabled: !settings.typingSoundEnabled });
+        }
+        case 'toggle-expression-hotkeys':
+          void applySettingsPatch({ expressionHotkeys: !(settings.expressionHotkeys !== false) });
           break;
         case 'toggle-top':
           void applySettingsPatch({ alwaysOnTop: !settings.alwaysOnTop });
           break;
+        case 'restore-pet-status':
+          void invoke<PetRuntimeStatus>('set_pet_visible_from_menu', { visible: true })
+            .then((next) => {
+              petRuntimeStatus = next;
+              syncPetRuntimeUI();
+            })
+            .catch(() => {});
+          break;
+        case 'toggle-pet-visible': {
+          const currentlyVisible = petRuntimeStatus.visible && !petRuntimeStatus.pausedGuard;
+          void invoke<PetRuntimeStatus>('set_pet_visible_from_menu', {
+            visible: !currentlyVisible,
+          })
+            .then((next) => {
+              petRuntimeStatus = next;
+              syncPetRuntimeUI();
+            })
+            .catch(() => {});
+          break;
+        }
+        case 'toggle-pause-guard':
+          void invoke<PetRuntimeStatus>('toggle_pause_guard_from_menu')
+            .then((next) => {
+              petRuntimeStatus = next;
+              syncPetRuntimeUI();
+            })
+            .catch(() => {});
+          break;
+        case 'toggle-yield-fullscreen':
+          void applySettingsPatch({ yieldOnFullscreen: !settings.yieldOnFullscreen });
+          break;
         case 'toggle-autostart':
-          void applySettingsPatch({ autostart: !settings.autostart });
+          void applyAutostartMode(!settings.autostart, false);
+          break;
+        case 'toggle-autostart-admin':
+          if (adminStatus.supported) {
+            void applyAutostartMode(true, !(settings.autostart && settings.autostartAdmin));
+          }
           break;
         case 'toggle-obs': {
           const nextObs = !settings.obsEnabled;
@@ -1125,6 +1539,9 @@ async function bootstrap(): Promise<void> {
         case 'toggle-mcp':
           void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
           break;
+        case 'toggle-switch-animation':
+          void applySettingsPatch({ laoWuHandover: settings.laoWuHandover === false });
+          break;
         case 'copy-mcp':
           void copyMcpConfig();
           break;
@@ -1133,6 +1550,11 @@ async function bootstrap(): Promise<void> {
           break;
         case 'open-tail-picker':
           void invoke('open_tail_picker_from_menu');
+          break;
+        case 'feed-treat':
+          void invoke('start_treat_feed_from_menu', {
+            flavor: normalizeTreatFlavor(settings.treatFlavor),
+          }).catch(() => {});
           break;
         case 'restart-admin':
           if (adminStatus.supported && !adminStatus.elevated) {
@@ -1146,6 +1568,33 @@ async function bootstrap(): Promise<void> {
             void invoke('diagnose_macos_input').catch(() => {});
           }
           break;
+        case 'wayland-input-hint':
+          if (adminStatus.linuxWaylandInputHint) {
+            const cmd = 'sudo usermod -aG input "$USER"';
+            const copyPromise = navigator.clipboard?.writeText
+              ? navigator.clipboard.writeText(cmd)
+              : Promise.resolve().then(() => {
+                  const ta = document.createElement('textarea');
+                  ta.value = cmd;
+                  ta.style.position = 'fixed';
+                  ta.style.opacity = '0';
+                  document.body.appendChild(ta);
+                  ta.select();
+                  document.execCommand('copy');
+                  document.body.removeChild(ta);
+                });
+            void copyPromise.then(() => {
+              if (macInputDiagLabelEl) {
+                macInputDiagLabelEl.textContent = `✓ ${t('menu.copied_hint')} (${cmd})`;
+                window.setTimeout(() => {
+                  if (macInputDiagLabelEl && adminStatus.linuxWaylandInputHint) {
+                    macInputDiagLabelEl.textContent = t('menu.wayland_input_hint');
+                  }
+                }, 2600);
+              }
+            }).catch(() => {});
+          }
+          break;
         case 'desktop-shortcut':
           void createDesktopShortcut();
           break;
@@ -1154,14 +1603,7 @@ async function bootstrap(): Promise<void> {
           closeMenu();
           break;
         case 'check-update':
-          if (updateCheckDegradedUrl) {
-            const url = updateCheckDegradedUrl;
-            updateCheckDegradedUrl = null;
-            renderFooterUpdateState();
-            void invoke('open_release_page', { url });
-          } else {
-            void triggerManualUpdateCheck();
-          }
+          void triggerManualUpdateCheck();
           break;
         case 'quit':
           void invoke('quit_app');
@@ -1178,18 +1620,183 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  // 复用模块级 inTauri（默认 true），探测失败时置 false
+  if (displaySelectEl) {
+    displaySelectEl.addEventListener('change', () => {
+      syncDisplaySelectTooltip();
+      const nextId = displaySelectEl.value || null;
+      void initReadyPromise.then(() =>
+        invoke<DisplaySelectorState>('select_display_from_menu', { displayId: nextId })
+          .then((next) => {
+            displaySelectorState = next;
+            syncDisplaySelectorUI();
+          })
+          .catch(() => {}),
+      );
+    });
+  }
+
+  const commitNameTagInput = (immediate: boolean) => {
+    if (!nameTagInputEl) return;
+    if (nameTagClearBtnEl) {
+      nameTagClearBtnEl.classList.toggle('hidden', nameTagInputEl.value.trim().length === 0);
+    }
+    if (nameTagDebounceTimer !== null) {
+      window.clearTimeout(nameTagDebounceTimer);
+      nameTagDebounceTimer = null;
+    }
+    const flush = () => {
+      nameTagDebounceTimer = null;
+      const curId = (settings.catBreed || 'black').trim();
+      if (curId === 'dafeiyu') return;
+      const activeCat = catList.find((c) => c.id === curId) ?? catList[0];
+      const curEntry = resolveCatNameTagEntry(
+        curId,
+        settings.catNameTags,
+        activeCat?.name,
+        activeCat?.builtin !== false,
+      );
+      const clean = sanitizeTagName(nameTagInputEl.value);
+      if (clean === curEntry.name) {
+        return;
+      }
+      const curCollar =
+        settings.collarColor === 'red' ||
+        settings.collarColor === 'blue' ||
+        settings.collarColor === 'pink' ||
+        settings.collarColor === 'green'
+          ? settings.collarColor
+          : 'none';
+      const nextTags: CatNameTagMap = {
+        ...(settings.catNameTags ?? {}),
+        [curId]: { ...curEntry, name: clean },
+      };
+      const patch: Partial<AppSettings> = { catNameTags: nextTags };
+      if (clean.length > 0 && curCollar === 'none') {
+        patch.collarColor = 'red';
+      }
+      void initReadyPromise.then(() => applySettingsPatch(patch));
+    };
+    if (immediate) {
+      flush();
+    } else {
+      nameTagDebounceTimer = window.setTimeout(flush, 150);
+    }
+  };
+
+  nameTagSwitch?.addEventListener('change', () => {
+    const hidden = !nameTagSwitch.checked;
+    void initReadyPromise.then(() => {
+      const id = settings.catBreed || 'black';
+      const cat = catList.find((c) => c.id === id);
+      const entry = resolveCatNameTagEntry(id, settings.catNameTags, cat?.name, cat?.builtin !== false);
+      return applySettingsPatch({
+        catNameTags: { ...settings.catNameTags, [id]: { ...entry, hidden } },
+      });
+    });
+  });
+
+  if (nameTagInputEl) {
+    nameTagInputEl.addEventListener('compositionstart', () => {
+      nameTagComposing = true;
+    });
+    nameTagInputEl.addEventListener('compositionend', () => {
+      nameTagComposing = false;
+      commitNameTagInput(true);
+    });
+    nameTagInputEl.addEventListener('input', () => {
+      if (nameTagComposing) {
+        if (nameTagClearBtnEl) {
+          nameTagClearBtnEl.classList.toggle('hidden', nameTagInputEl.value.trim().length === 0);
+        }
+        return;
+      }
+      commitNameTagInput(false);
+    });
+    nameTagInputEl.addEventListener('blur', () => {
+      if (nameTagComposing) return;
+      const clean = sanitizeTagName(nameTagInputEl.value);
+      nameTagInputEl.value = clean;
+      commitNameTagInput(true);
+    });
+    nameTagInputEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && !nameTagComposing) {
+        e.preventDefault();
+        const clean = sanitizeTagName(nameTagInputEl.value);
+        nameTagInputEl.value = clean;
+        commitNameTagInput(true);
+        nameTagInputEl.blur();
+      } else if (e.key === 'Escape') {
+        e.stopPropagation();
+        if (!e.isComposing && !nameTagComposing) {
+          nameTagInputEl.blur();
+        }
+      }
+    });
+  }
+
+  if (nameTagClearBtnEl) {
+    nameTagClearBtnEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (nameTagDebounceTimer !== null) {
+        window.clearTimeout(nameTagDebounceTimer);
+        nameTagDebounceTimer = null;
+      }
+      nameTagComposing = false;
+      if (nameTagInputEl) {
+        nameTagInputEl.value = '';
+      }
+      const curId = (settings.catBreed || 'black').trim();
+      if (curId === 'dafeiyu') return;
+      const activeCat = catList.find((c) => c.id === curId) ?? catList[0];
+      const curEntry = resolveCatNameTagEntry(
+        curId,
+        settings.catNameTags,
+        activeCat?.name,
+        activeCat?.builtin !== false,
+      );
+      void initReadyPromise.then(() =>
+        applySettingsPatch({
+          catNameTags: {
+            ...(settings.catNameTags ?? {}),
+            [curId]: { ...curEntry, name: '' },
+          },
+        }),
+      );
+    });
+  }
+
+  let inTauri = true;
   try {
-    const [loadedSettings, loadedCats, ver, cachedUpd, resolvedLoc, loadedAdmin] = await Promise.all([
+    const [
+      loadedSettings,
+      loadedCats,
+      ver,
+      cachedUpd,
+      resolvedLoc,
+      loadedAdmin,
+      loadedRuntime,
+      loadedDisplays,
+    ] = await Promise.all([
       invoke<AppSettings>('get_settings'),
       invoke<CatSkinConfig[]>('get_cats'),
       invoke<string>('get_app_version'),
       invoke<UpdateInfo | null>('get_cached_update_info').catch(() => null),
       invoke<string>('get_resolved_locale').catch(() => ''),
       invoke<AdminStatus>('get_admin_status').catch(() => ({ supported: false, elevated: false })),
+      invoke<PetRuntimeStatus>('get_pet_runtime_status').catch(() => ({
+        visible: true,
+        pausedGuard: false,
+      })),
+      invoke<DisplaySelectorState>('get_display_selector_state').catch(() => ({
+        supported: false,
+        selectedId: null,
+        displays: [],
+      })),
     ]);
     settings = loadedSettings;
     adminStatus = loadedAdmin;
+    petRuntimeStatus = loadedRuntime;
+    displaySelectorState = loadedDisplays;
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {
       catList = loadedCats;
     }
@@ -1197,11 +1804,7 @@ async function bootstrap(): Promise<void> {
       currentAppVersion = ver;
     }
     if (cachedUpd) {
-      // Discard stale update cache captured from a different version line
-      // (e.g. an upstream 5.1.3 result cached before the DesktopPet rebrand).
-      if (!cachedUpd.currentVersion || cachedUpd.currentVersion === ver) {
-        cachedUpdateInfo = cachedUpd;
-      }
+      cachedUpdateInfo = cachedUpd;
     }
     if (resolvedLoc) {
       resolvedBackendLocale = resolvedLoc;
@@ -1212,7 +1815,10 @@ async function bootstrap(): Promise<void> {
     // Allow static browser layout verification via ?lang=en-US&tab=system&obs=1&tail=custom
     const params = new URLSearchParams(window.location.search);
     const qLang = params.get('lang');
-    if (qLang) settings.language = qLang;
+    if (qLang) {
+      settings.language = qLang;
+      setActiveLocale(settings.language, resolvedBackendLocale);
+    }
     if (params.get('obs') === '1') settings.obsEnabled = true;
     if (params.get('live') === '1') settings.liveCaptureEnabled = true;
     if (params.get('mcp') === '0') settings.mcpEnabled = false;
@@ -1222,35 +1828,200 @@ async function bootstrap(): Promise<void> {
     }
     const qBreed = params.get('breed');
     if (qBreed) settings.catBreed = qBreed;
+    const qMode = params.get('mode');
+    if (qMode === '2d' || qMode === '3d') settings.renderMode = qMode;
+    const qCollar = params.get('collar');
+    if (
+      qCollar === 'none' ||
+      qCollar === 'red' ||
+      qCollar === 'blue' ||
+      qCollar === 'pink' ||
+      qCollar === 'green'
+    ) {
+      settings.collarColor = qCollar;
+    }
+    const qNameTag = params.get('nametag');
+    const qTagMat = params.get('tagmat');
+    if (qNameTag !== null || isNameTagMaterial(qTagMat)) {
+      const targetId = (settings.catBreed || 'black').trim();
+      const baseEntry = resolveCatNameTagEntry(targetId, settings.catNameTags);
+      const nextName = qNameTag !== null ? sanitizeTagName(qNameTag) : baseEntry.name;
+      const nextMat = isNameTagMaterial(qTagMat) ? qTagMat : baseEntry.material;
+      settings.catNameTags = {
+        ...(settings.catNameTags ?? {}),
+        [targetId]: { name: nextName, material: nextMat },
+      };
+      if (nextName && settings.collarColor === 'none') {
+        settings.collarColor = 'red';
+      }
+    }
     const qTab = params.get('tab');
     if (qTab === 'appearance' || qTab === 'interact' || qTab === 'system') activeTab = qTab;
-    // Populate all 7 built-in cats for realistic layout verification outside Tauri
+    if (params.get('muted') === '1') settings.soundMuted = true;
+    const qVol = params.get('vol');
+    if (qVol !== null && Number.isFinite(Number(qVol))) {
+      settings.soundVolume = normalizeVolume(Number(qVol));
+    }
+    if (params.get('collapsed') === '1') breedCollapsed = true;
+    if (params.get('admin') === '1') adminStatus = { supported: true, elevated: false };
+    const qFed = params.get('fed');
+    if (qFed !== null && Number.isFinite(Number(qFed))) {
+      settings.treatFedCount = Math.max(0, Math.floor(Number(qFed)));
+    }
+    // Populate all 7 built-in characters (+ optional ?custom=N for multi-skin layout verification outside Tauri)
     catList = [
       ...DEFAULT_BUILTIN_CATS.slice(0, 2),
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'orange-tabby', name: '大橘猫', emoji: '🍊', accentColor: '#ff9f43' },
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'calico', name: '三花猫', emoji: '🌸', accentColor: '#ff7eb3' },
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'tuxedo', name: '奶牛猫', emoji: '🐄', accentColor: '#d0d7de' },
-      { ...DEFAULT_BUILTIN_CATS[0], id: 'siamese', name: '暹罗猫', emoji: '☕', accentColor: '#c9a679' },
+      { ...DEFAULT_BUILTIN_CATS[0], id: 'orange-tabby', name: '大橘猫', emoji: '🍊', furColor: '#e89844', accentColor: '#ff9f43', builtin: true },
+      { ...DEFAULT_BUILTIN_CATS[0], id: 'calico', name: '三花猫', emoji: '🌸', furColor: '#fbf7f0', accentColor: '#ff7eb3', builtin: true },
+      { ...DEFAULT_BUILTIN_CATS[0], id: 'tuxedo', name: '奶牛猫', emoji: '🐄', furColor: '#1a1b1f', accentColor: '#d0d7de', builtin: true },
+      { ...DEFAULT_BUILTIN_CATS[0], id: 'siamese', name: '暹罗猫', emoji: '☕', furColor: '#eee5d8', accentColor: '#c9a679', builtin: true },
       DEFAULT_BUILTIN_CATS[2],
     ];
+    const customN = Math.max(0, Math.min(24, Number(params.get('custom') || '0') || 0));
+    for (let i = 1; i <= customN; i++) {
+      catList.push({
+        ...DEFAULT_BUILTIN_CATS[0],
+        id: `custom-pet-${i}`,
+        name: `定制萌宠 ${i}`,
+        emoji: i % 2 === 0 ? '🦊' : '🐯',
+        furColor: i % 3 === 0 ? '#7ec8e3' : i % 3 === 1 ? '#f4a261' : '#e76f51',
+        accentColor: '#c8f538',
+        builtin: false,
+      });
+    }
   }
+  await setActiveLocaleAsync(settings.language, resolvedBackendLocale);
+  onLocaleLoaded(() => {
+    syncUI();
+    renderFooterUpdateState();
+  });
   syncUI();
   renderFooterUpdateState();
   switchTab(activeTab);
-  initReminders();
   resolveInitReady();
 
+  if (btnBreedCollapseEl) {
+    btnBreedCollapseEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      breedCollapsed = !breedCollapsed;
+      saveBreedCollapsed(breedCollapsed);
+      if (!breedCollapsed) {
+        shouldScrollActiveBreed = true;
+      }
+      renderBreedPills();
+    });
+  }
+
   if (inTauri) {
-    const isWin7 = await invoke<boolean>('is_win7_ulw_mode').catch(() => false);
+    const [isWin7, hkStatus] = await Promise.all([
+      invoke<boolean>('is_win7_ulw_mode').catch(() => false),
+      invoke<string>('get_pause_hotkey_status').catch(() => 'active'),
+    ]);
+    if (hkStatus === 'conflict' || hkStatus === 'disabled' || hkStatus === 'active') {
+      pauseHotkeyStatus = hkStatus;
+    }
     if (isWin7) {
       document.documentElement.classList.add('win7-ulw-mode');
+    }
+    syncUI();
+    if (isMacPlatform()) {
+      await listen<boolean>('kuro-trackpad-unavailable', (ev) => {
+        padUnavailable = ev.payload;
+        syncUI();
+      });
+      padUnavailable = await invoke<boolean>('trackpad_unavailable').catch(() => false);
+      syncUI();
     }
   }
 
   document.getElementById('btn-close-menu')?.addEventListener('click', () => closeMenu());
 
+  if (btnPauseHotkeyEl) {
+    btnPauseHotkeyEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      recordingPauseHotkey = !recordingPauseHotkey;
+      renderPauseHotkeyUI();
+    });
+  }
+
+  if (btnPauseHotkeyClearEl) {
+    btnPauseHotkeyClearEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      recordingPauseHotkey = false;
+      pauseHotkeyStatus = 'disabled';
+      void applySettingsPatch({ pauseHotkey: '' });
+      renderPauseHotkeyUI();
+    });
+  }
+
+  window.addEventListener('blur', () => {
+    if (recordingPauseHotkey) {
+      recordingPauseHotkey = false;
+      renderPauseHotkeyUI();
+    }
+  });
+
+  window.addEventListener('click', (e) => {
+    if (
+      recordingPauseHotkey &&
+      e.target instanceof Node &&
+      !btnPauseHotkeyEl?.contains(e.target) &&
+      !btnPauseHotkeyClearEl?.contains(e.target)
+    ) {
+      recordingPauseHotkey = false;
+      renderPauseHotkeyUI();
+    }
+  });
+
+  // Cross-platform browser accelerator blocker (macOS WKWebView & Linux WebKitGTK lack Windows SetAreBrowserAcceleratorKeysEnabled)
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (recordingPauseHotkey) return;
+      const k = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const isReload = e.key === 'F5' || (mod && k === 'r');
+      const isBrowserChrome = mod && (k === 'p' || k === 'f' || k === 'g' || k === '+' || k === '-' || k === '=' || k === '0');
+      const isHistoryNav = e.altKey && !mod && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+      if (isReload || isBrowserChrome || isHistoryNav) {
+        e.preventDefault();
+      }
+    },
+    true,
+  );
+
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeMenu();
+    if (recordingPauseHotkey) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        recordingPauseHotkey = false;
+        renderPauseHotkeyUI();
+        return;
+      }
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        recordingPauseHotkey = false;
+        pauseHotkeyStatus = 'disabled';
+        void applySettingsPatch({ pauseHotkey: '' });
+        renderPauseHotkeyUI();
+        return;
+      }
+      const combo = normalizeKeyboardEventToPauseHotkey(e);
+      if (combo) {
+        recordingPauseHotkey = false;
+        void applySettingsPatch({ pauseHotkey: combo });
+        renderPauseHotkeyUI();
+      }
+      return;
+    }
+    if (
+      e.key === 'Escape' &&
+      !e.isComposing &&
+      !nameTagComposing &&
+      document.activeElement !== nameTagInputEl
+    ) {
+      closeMenu();
+    }
   });
 
   if (scaleSliderEl) {
@@ -1314,18 +2085,85 @@ async function bootstrap(): Promise<void> {
     });
   }
 
+  if (volumeSliderEl) {
+    volumeSliderEl.addEventListener('pointerdown', () => {
+      volumeSliderDragging = true;
+    });
+    volumeSliderEl.addEventListener('input', () => {
+      volumeSliderDragging = true;
+      const nextVol = Math.max(0, Math.min(1, Number(volumeSliderEl.value) / 100));
+      const nextMuted = nextVol <= 0.001;
+      updateVolumeSliderVisual(nextVol, nextMuted);
+      void invoke('preview_sound_volume', { volume: nextVol, muted: nextMuted }).catch(() => {});
+    });
+    const commitSliderVolume = () => {
+      volumeSliderDragging = false;
+      const nextVol = Math.max(0, Math.min(1, Number(volumeSliderEl.value) / 100));
+      const nextMuted = nextVol <= 0.001;
+      void applySettingsPatch({ soundVolume: nextVol, soundMuted: nextMuted });
+    };
+    volumeSliderEl.addEventListener('change', commitSliderVolume);
+    volumeSliderEl.addEventListener('pointerup', () => {
+      volumeSliderDragging = false;
+    });
+  }
+
+  if (volumeValueEl) {
+    volumeValueEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      volumeSliderDragging = false;
+      const curVol = normalizeVolume(settings.soundVolume);
+      const currentlyMuted = Boolean(settings.soundMuted) || curVol <= 0.001;
+      const nextVol = currentlyMuted ? (curVol <= 0.001 ? 1.0 : curVol) : 1.0;
+      updateVolumeSliderVisual(nextVol, false);
+      void invoke('preview_sound_volume', { volume: nextVol, muted: false }).catch(() => {});
+      void applySettingsPatch({ soundVolume: nextVol, soundMuted: false });
+    });
+  }
+
   if (!inTauri) return;
 
-  // Pet care: mirror the pet's live state and forward button presses to the
-  // main window (the pet itself lives there).
-  await listen<PetCareState>('kuro-pet-care-state', (ev) => {
-    updatePetCareUI(ev.payload);
-  });
-  await emit('kuro-pet-care-request', null).catch(() => {});
-
   await listen<AppSettings>('kuro-settings', (ev) => {
+    const prevWinDisplayId = settings.windowsDisplayId ?? null;
+    const prevMacDisplayId = settings.displayId ?? null;
     settings = ev.payload;
+    const nextWinDisplayId = settings.windowsDisplayId ?? null;
+    const nextMacDisplayId = settings.displayId ?? null;
     syncUI();
+    if (
+      prevWinDisplayId !== nextWinDisplayId ||
+      prevMacDisplayId !== nextMacDisplayId
+    ) {
+      void invoke<DisplaySelectorState>('get_display_selector_state')
+        .then((next) => {
+          displaySelectorState = next;
+          syncDisplaySelectorUI();
+        })
+        .catch(() => {});
+    }
+  });
+
+  await listen<boolean>('kuro-pet-visibility', (ev) => {
+    petRuntimeStatus = { ...petRuntimeStatus, visible: Boolean(ev.payload) };
+    syncPetRuntimeUI();
+  });
+
+  await listen<boolean>('kuro-pause-guard', (ev) => {
+    const paused = Boolean(ev.payload);
+    petRuntimeStatus = {
+      ...petRuntimeStatus,
+      pausedGuard: paused,
+      visible: paused ? false : petRuntimeStatus.visible,
+    };
+    syncPetRuntimeUI();
+  });
+
+  await listen<string>('kuro-pause-hotkey-status', (ev) => {
+    const st = ev.payload;
+    if (st === 'active' || st === 'conflict' || st === 'disabled') {
+      pauseHotkeyStatus = st;
+      renderPauseHotkeyUI();
+    }
   });
 
   await listen<CatSkinConfig[]>('kuro-cats', (ev) => {
@@ -1338,9 +2176,6 @@ async function bootstrap(): Promise<void> {
   await listen<UpdateProgressEvent>('kuro-update-status', (ev) => {
     if (ev.payload.info) {
       cachedUpdateInfo = ev.payload.info;
-      updateCheckDegradedUrl = ev.payload.info.checkDegraded
-        ? ev.payload.info.releaseUrl || DESKTOPPET_RELEASES_PAGE
-        : null;
     }
     if (ev.payload.stage === 'available' && cachedUpdateInfo?.hasUpdate) {
       updateBusy = false;
@@ -1354,35 +2189,54 @@ async function bootstrap(): Promise<void> {
       renderFooterUpdateState(t('menu.checking_short'), true);
     } else if (ev.payload.stage === 'up_to_date' || ev.payload.stage === 'error') {
       updateBusy = false;
-      if (updateCheckDegradedUrl) renderFooterUpdateState('↗ 打开发布页', false);
-      else renderFooterUpdateState();
+      renderFooterUpdateState();
     }
   });
 
   await listen('kuro-menu-opened', async () => {
     try {
-      const [latestSettings, latestCats, cachedUpd, resolvedLoc] = await Promise.all([
+      const [
+        latestSettings,
+        latestCats,
+        cachedUpd,
+        resolvedLoc,
+        hkStatus,
+        latestRuntime,
+        latestDisplays,
+      ] = await Promise.all([
         invoke<AppSettings>('get_settings'),
         invoke<CatSkinConfig[]>('get_cats'),
         invoke<UpdateInfo | null>('get_cached_update_info').catch(() => null),
         invoke<string>('get_resolved_locale').catch(() => ''),
+        invoke<string>('get_pause_hotkey_status').catch(() => 'active'),
+        invoke<PetRuntimeStatus>('get_pet_runtime_status').catch(() => petRuntimeStatus),
+        invoke<DisplaySelectorState>('get_display_selector_state').catch(
+          () => displaySelectorState,
+        ),
       ]);
       settings = latestSettings;
+      petRuntimeStatus = latestRuntime;
+      displaySelectorState = latestDisplays;
+      recordingPauseHotkey = false;
+      nameTagComposing = false;
+      if (nameTagDebounceTimer !== null) {
+        window.clearTimeout(nameTagDebounceTimer);
+        nameTagDebounceTimer = null;
+      }
+      if (hkStatus === 'active' || hkStatus === 'conflict' || hkStatus === 'disabled') {
+        pauseHotkeyStatus = hkStatus;
+      }
       if (Array.isArray(latestCats) && latestCats.length > 0) {
         catList = latestCats;
       }
       if (cachedUpd) {
         cachedUpdateInfo = cachedUpd;
-        updateCheckDegradedUrl = cachedUpd.checkDegraded
-          ? cachedUpd.releaseUrl || DESKTOPPET_RELEASES_PAGE
-          : null;
       }
       if (resolvedLoc) {
         resolvedBackendLocale = resolvedLoc;
       }
       syncUI();
-      if (updateCheckDegradedUrl) renderFooterUpdateState('↗ 打开发布页', false);
-      else renderFooterUpdateState();
+      renderFooterUpdateState();
       if (tabBodyEl) tabBodyEl.scrollTop = 0;
     } catch {}
   });

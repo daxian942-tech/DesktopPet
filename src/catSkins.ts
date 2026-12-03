@@ -1,18 +1,3 @@
-/** Species drives structural body/head/muzzle geometry — not just colors. */
-export type AnimalSpecies =
-  | 'cat'
-  | 'dog'
-  | 'fox'
-  | 'panda'
-  | 'bunny'
-  | 'penguin'
-  | 'frog'
-  | 'chiikawa'
-  | 'grasscow'
-  | 'capybara'
-  | 'loopy'
-  | 'bubu';
-
 export interface CatSpot {
   part: 'head' | 'body' | 'leftArm' | 'rightArm';
   x: number;
@@ -26,7 +11,7 @@ export interface CatSpot {
 
 export type CatPattern = 'solid' | 'bicolor' | 'tuxedo' | 'tabby' | 'calico' | 'siamese';
 export type CatFaceShape = 'round' | 'square' | 'wide' | 'fox' | 'oval';
-export type CatEarShape = 'cat' | 'round' | 'tall' | 'small' | 'wide' | 'folded' | 'floppy' | 'horn';
+export type CatEarShape = 'cat' | 'round' | 'tall' | 'small' | 'wide' | 'folded' | 'floppy';
 export type CatPupilShape = 'oval' | 'round' | 'slit' | 'dot' | 'star';
 export type CatNoseShape = 'cat' | 'round' | 'wide' | 'small' | 'none';
 export type CatMouthShape = 'w' | 'smile' | 'flat' | 'open' | 'blep' | 'none';
@@ -110,7 +95,7 @@ export interface CatSkinConfig {
   accentColor?: string;
   accentSideColor?: string;
 
-  // Optional contour & full facial sculpting overrides (v1.0.0+)
+  // Optional contour & full facial sculpting overrides (v5.1.3+)
   faceShape?: CatFaceShape;
   headWidth?: number;
   jawSquareness?: number;
@@ -140,14 +125,6 @@ export interface CatSkinConfig {
   blushAlways?: boolean;
   blushScale?: number;
   bodyChubbiness?: number;
-
-  /** Species-level structural shape. Defaults to 'cat' (original silhouette untouched). */
-  species?: AnimalSpecies;
-
-  /** Muzzle (snout) protrusion 0..1. Non-cat species render a real 3D snout. */
-  muzzleLength?: number;
-  muzzleWidth?: number;
-  muzzleColor?: string;
 
   spots?: CatSpot[];
 }
@@ -196,10 +173,6 @@ export interface ResolvedSkin {
   accentColor: string;
   accentSideColor: string;
   contour: CatContourResolved;
-  species: AnimalSpecies;
-  muzzleLength: number;
-  muzzleWidth: number;
-  muzzleColor: string | null;
   spots: CatSpot[];
 }
 
@@ -381,48 +354,8 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
     accentColor: raw.accentColor || '#d2f244',
     accentSideColor: raw.accentSideColor || '#8cb014',
     contour: resolveCatContour(raw),
-    species: resolveSpecies(raw.species),
-    muzzleLength: clampNum(raw.muzzleLength ?? defaultMuzzleLength(raw.species), 0, 1),
-    muzzleWidth: clampNum(raw.muzzleWidth ?? 0.62, 0.3, 1.2),
-    muzzleColor: raw.muzzleColor || null,
     spots: Array.isArray(raw.spots) ? raw.spots : [],
   };
-}
-
-const SPECIES_SET = new Set<string>([
-  'dog',
-  'fox',
-  'panda',
-  'bunny',
-  'penguin',
-  'frog',
-  'chiikawa',
-  'grasscow',
-  'capybara',
-  'loopy',
-  'bubu',
-]);
-
-export function resolveSpecies(raw?: AnimalSpecies | string | null): AnimalSpecies {
-  const s = String(raw || 'cat').toLowerCase();
-  return SPECIES_SET.has(s) ? (s as AnimalSpecies) : 'cat';
-}
-
-export function defaultMuzzleLength(raw?: AnimalSpecies | string | null): number {
-  switch (String(raw || 'cat').toLowerCase()) {
-    case 'dog': return 0.78;
-    case 'fox': return 0.9;
-    case 'panda': return 0.5;
-    case 'bunny': return 0.4;
-    case 'penguin': return 0.66; // beak
-    case 'frog': return 0.0;
-    case 'grasscow': return 0.42; // broad bovine muzzle
-    case 'capybara': return 0.34; // blocky capybara snout
-    case 'chiikawa': return 0.0; // flat chubby face
-    case 'loopy': return 0.0; // flat pink face
-    case 'bubu': return 0.12;
-    default: return 0.0; // cat: flat face, no protruding snout
-  }
 }
 
 export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
@@ -456,9 +389,9 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     accentColor: '#5cc8ff',
     accentSideColor: '#2563eb',
   },
+  // 奶娃（奶蛙）：专属四帧精灵，和大肥鱼一样强制 2D、不参与通用渲染。
   {
     id: 'naiwa',
-    species: 'frog',
     name: '奶娃',
     emoji: '🐸',
     builtin: true,
@@ -466,327 +399,5 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     eyeColorTop: '#1c1c1c',
     accentColor: '#c7e39a',
     accentSideColor: '#6f9f45',
-  },
-  // ---- Non-cat animals (whiskerLength: 0 hides whiskers) ----
-  {
-    id: 'shiba',
-    species: 'dog',
-    name: '柴犬',
-    emoji: '🐕',
-    builtin: true,
-    furColor: '#d98b3f',
-    eyeColorTop: '#5a3a1e',
-    pattern: 'solid',
-    bellyBibColor: '#f6e8d2',
-    pawColor: '#f6e8d2',
-    earOuterColor: '#b25e22',
-    faceShape: 'wide',
-    jawSquareness: 0.45,
-    earShape: 'tall',
-    earScale: 1.08,
-    pupilShape: 'round',
-    eyeTilt: -0.16,
-    noseShape: 'round',
-    noseColor: '#26211f',
-    mouthShape: 'smile',
-    whiskerLength: 0,
-    tailFluffy: true,
-    tailTipColor: '#f6e8d2',
-    accentColor: '#ffb347',
-    accentSideColor: '#cc7a16',
-  },
-  {
-    id: 'fox',
-    species: 'fox',
-    name: '小狐狸',
-    emoji: '🦊',
-    builtin: true,
-    furColor: '#e07b39',
-    eyeColorTop: '#c8912a',
-    pattern: 'solid',
-    bellyBibColor: '#fdf6e8',
-    pawColor: '#3a261c',
-    faceShape: 'fox',
-    jawSquareness: 0.88,
-    earShape: 'tall',
-    earScale: 1.22,
-    earTilt: 0.12,
-    earTipColor: '#3a261c',
-    pupilShape: 'slit',
-    eyeSquint: 0.42,
-    eyeTilt: 0.28,
-    noseShape: 'wide',
-    noseColor: '#2b211c',
-    mouthShape: 'flat',
-    whiskerLength: 0,
-    tailFluffy: true,
-    tailTipColor: '#fdf6e8',
-    accentColor: '#ff9d4d',
-    accentSideColor: '#c96a2b',
-  },
-  {
-    id: 'panda',
-    species: 'panda',
-    name: '熊猫',
-    emoji: '🐼',
-    builtin: true,
-    furColor: '#f7f7f2',
-    eyeColorTop: '#f7f7f2',
-    pupilColor: '#111113',
-    pupilShape: 'round',
-    earOuterColor: '#1c1c1e',
-    earScale: 0.78,
-    noseShape: 'round',
-    noseColor: '#1c1c1e',
-    mouthShape: 'flat',
-    whiskerLength: 0,
-    armColor: '#1c1c1e',
-    pawColor: '#1c1c1e',
-    outlineColor: '#2c2c30',
-    spots: [
-      { part: 'head', x: -0.34, y: -0.12, rx: 21, ry: 26, rotation: -0.2, color: '#1c1c1e', opacity: 0.92 },
-      { part: 'head', x: 0.34, y: -0.12, rx: 21, ry: 26, rotation: 0.2, color: '#1c1c1e', opacity: 0.92 },
-    ],
-    accentColor: '#7ec850',
-    accentSideColor: '#3f8a2a',
-  },
-  {
-    id: 'bunny',
-    species: 'bunny',
-    name: '兔子',
-    emoji: '🐰',
-    builtin: true,
-    furColor: '#f4ece6',
-    eyeColorTop: '#6b4a3a',
-    earOuterColor: '#f4ece6',
-    earInnerColor: '#f2b8c6',
-    earTipColor: '#f2b8c6',
-    earShape: 'tall',
-    earScale: 1.55,
-    earSpacing: 0.86,
-    faceShape: 'oval',
-    pupilShape: 'round',
-    noseShape: 'small',
-    noseColor: '#f08a9e',
-    mouthShape: 'w',
-    whiskerLength: 0,
-    blushColor: '#f4b0bc',
-    tailFluffy: true,
-    tailTipColor: '#ffffff',
-    accentColor: '#f4a9c0',
-    accentSideColor: '#d97a9c',
-  },
-  {
-    id: 'penguin',
-    species: 'penguin',
-    name: '企鹅',
-    emoji: '🐧',
-    builtin: true,
-    furColor: '#25292f',
-    eyeColorTop: '#f5f5f0',
-    pupilColor: '#111318',
-    pupilShape: 'dot',
-    pattern: 'tuxedo',
-    bellyBibColor: '#fbfbf7',
-    earShape: 'small',
-    earScale: 0.55,
-    faceShape: 'oval',
-    noseShape: 'wide',
-    noseColor: '#f0a020',
-    mouthShape: 'flat',
-    whiskerLength: 0,
-    armColor: '#25292f',
-    pawColor: '#f0a020',
-    accentColor: '#5cc8ff',
-    accentSideColor: '#2a86c4',
-  },
-  {
-    id: 'frog',
-    species: 'frog',
-    name: '青蛙',
-    emoji: '🐸',
-    builtin: true,
-    furColor: '#6fbf4a',
-    eyeColorTop: '#f5f5e8',
-    pupilColor: '#16210f',
-    pupilShape: 'round',
-    bellyBibColor: '#d8efb4',
-    earScale: 0.55,
-    faceShape: 'wide',
-    headWidth: 1.2,
-    eyeScale: 1.28,
-    eyeSpacing: 1.28,
-    noseShape: 'none',
-    mouthShape: 'smile',
-    mouthScale: 1.45,
-    whiskerLength: 0,
-    armColor: '#6fbf4a',
-    pawColor: '#d8efb4',
-    accentColor: '#a8e063',
-    accentSideColor: '#5aa83a',
-  },
-  {
-    id: 'chiikawa',
-    species: 'chiikawa',
-    name: '吉伊卡哇',
-    emoji: '🐹',
-    builtin: true,
-    furColor: '#fdfbf7',
-    furSecondaryColor: '#efe9df',
-    eyeColorTop: '#3a3a44',
-    eyeColorBottom: '#5a5a68',
-    pupilShape: 'round',
-    pupilColor: '#2a2a32',
-    noseShape: 'small',
-    noseColor: '#e8a0a8',
-    mouthShape: 'w',
-    mouthColor: '#5a5a62',
-    blushColor: '#ffb3bf',
-    blushAlways: true,
-    blushScale: 1.25,
-    faceShape: 'round',
-    headWidth: 1.18,
-    bodyChubbiness: 1.12,
-    earShape: 'round',
-    earScale: 0.6,
-    earSpacing: 0.92,
-    eyeScale: 1.05,
-    whiskerLength: 0,
-    pawColor: '#fdfbf7',
-    accentColor: '#ffd166',
-    accentSideColor: '#e8a94a',
-  },
-  {
-    id: 'grasscow',
-    species: 'grasscow',
-    name: '草地牛',
-    emoji: '🐮',
-    builtin: true,
-    furColor: '#f7f4ee',
-    furSecondaryColor: '#1b1b1e',
-    pattern: 'solid',
-    bellyBibColor: '#fdfcf8',
-    eyeColorTop: '#26262c',
-    pupilShape: 'round',
-    pupilColor: '#15151a',
-    noseShape: 'wide',
-    noseColor: '#e8a0a8',
-    mouthShape: 'flat',
-    mouthColor: '#3a3a42',
-    faceShape: 'wide',
-    headWidth: 1.1,
-    jawSquareness: 0.5,
-    bodyChubbiness: 1.18,
-    earShape: 'small',
-    earScale: 0.82,
-    earTilt: 0.42,
-    earOuterColor: '#1b1b1e',
-    eyeTilt: -0.46,
-    eyeSquint: 0.3,
-    eyebrowStyle: 'worried',
-    whiskerLength: 0,
-    armColor: '#f7f4ee',
-    pawColor: '#1b1b1e',
-    spots: [
-      // radius is in 2D head pixels (55 ~ head radius); negative y = upper head
-      { part: 'head', x: 0, y: -0.6, rx: 6, ry: 24, color: '#1b1b1e' },
-      { part: 'head', x: -0.58, y: -0.22, rx: 30, ry: 26, color: '#1b1b1e', rotation: 0.4 },
-      { part: 'head', x: 0.78, y: -0.5, rx: 22, ry: 20, color: '#1b1b1e', rotation: -0.3 },
-      { part: 'body', x: -0.35, y: 0.15, rx: 26, ry: 24, color: '#1b1b1e', rotation: 0.2 },
-      { part: 'body', x: 0.45, y: 0.42, rx: 22, ry: 20, color: '#1b1b1e', rotation: -0.5 },
-    ],
-    accentColor: '#9ad35a',
-    accentSideColor: '#5a9b32',
-  },
-  {
-    id: 'capybara',
-    species: 'capybara',
-    name: '水豚噜噜',
-    emoji: '🦫',
-    builtin: true,
-    furColor: '#f2b843',
-    furSecondaryColor: '#d99a2b',
-    eyeColorTop: '#151515',
-    pupilShape: 'dot',
-    pupilColor: '#151515',
-    noseShape: 'wide',
-    noseColor: '#9c6b34',
-    mouthShape: 'flat',
-    mouthColor: '#6f4a26',
-    faceShape: 'oval',
-    headWidth: 1.12,
-    jawSquareness: 0.15,
-    bodyChubbiness: 1.22,
-    earShape: 'small',
-    earScale: 0.55,
-    earOuterColor: '#d99a2b',
-    whiskerLength: 0.4,
-    whiskerColor: '#9c6b34',
-    pawColor: '#d99a2b',
-    spots: [{ part: 'head', x: 0.08, y: -0.84, rx: 18, ry: 15, color: '#f5883a', opacity: 0.95 }],
-    accentColor: '#f0a04a',
-    accentSideColor: '#c47a2a',
-  },
-  {
-    id: 'loopy',
-    species: 'loopy',
-    name: '露比',
-    emoji: '🩷',
-    builtin: true,
-    furColor: '#ff9fb5',
-    furSecondaryColor: '#f08aa3',
-    eyeColorTop: '#151515',
-    eyeColorBottom: '#151515',
-    pupilShape: 'dot',
-    pupilColor: '#151515',
-    noseShape: 'small',
-    noseColor: '#6d1d53',
-    mouthShape: 'open',
-    mouthColor: '#c0506a',
-    blushColor: '#ff8fa8',
-    blushAlways: true,
-    blushScale: 1.1,
-    faceShape: 'round',
-    headWidth: 1.16,
-    bodyChubbiness: 1.18,
-    earShape: 'small',
-    earScale: 0.48,
-    earSpacing: 1.18,
-    earOuterColor: '#f08aa3',
-    whiskerLength: 0,
-    pawColor: '#ff9fb5',
-    tailFluffy: true,
-    tailTipColor: '#f08aa3',
-    accentColor: '#ffd1dc',
-    accentSideColor: '#f0a0b4',
-  },
-  {
-    id: 'bubu',
-    species: 'bubu',
-    name: '一二布布',
-    emoji: '🧸',
-    builtin: true,
-    furColor: '#b98a63',
-    furSecondaryColor: '#8a5a3c',
-    eyeColorTop: '#151515',
-    eyeColorBottom: '#151515',
-    pupilShape: 'round',
-    pupilColor: '#151515',
-    noseShape: 'small',
-    noseColor: '#4a3324',
-    mouthShape: 'smile',
-    mouthColor: '#3a2a1e',
-    faceShape: 'round',
-    headWidth: 1.1,
-    bodyChubbiness: 1.14,
-    earShape: 'round',
-    earScale: 0.94,
-    earSpacing: 1.04,
-    earInnerColor: '#5b3a24',
-    whiskerLength: 0,
-    bellyBibColor: '#f0d8bc',
-    pawColor: '#8a5a3c',
-    accentColor: '#d9a066',
-    accentSideColor: '#a9744f',
   },
 ];

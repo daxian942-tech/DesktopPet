@@ -1,7 +1,7 @@
 !macro NSIS_HOOK_PREINSTALL
-  ; Fix #73 & #74: Close any running DesktopPet.exe (including legacy <=v5.1.1
-  ; KuroCat copies running from another folder or portable path) and eliminate
-  ; "Error opening file for writing" races before NSIS writes the new binary.
+  ; Fix #73 & #74: Close any running KuroCat.exe (including legacy <=v5.1.1 copies
+  ; running from another folder or portable path) and eliminate "Error opening file
+  ; for writing" races before NSIS writes the new binary.
   IfFileExists "$INSTDIR\${MAINBINARYNAME}.exe" 0 _kurocat_kill_any_running
     ; Give an exiting in-app update process a brief grace window to close cleanly first
     StrCpy $R9 0
@@ -19,7 +19,7 @@
         Goto _kurocat_wait_writable
 
   _kurocat_kill_any_running:
-    ; Silently close any lingering DesktopPet.exe across all directories so first-time
+    ; Silently close any lingering KuroCat.exe across all directories so first-time
     ; installs never leave a legacy portable/other-folder copy running alongside the new one.
     nsExec::ExecToStack '"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"'
     Pop $R8 ; exit code (0 = terminated at least one process, 128 = none running)
@@ -37,7 +37,7 @@
 
     _kurocat_rename_aside:
       ; Windows allows renaming a mapped/locked executable in place so NSIS can write
-      ; the brand-new DesktopPet.exe cleanly even if AV or an MCP child still holds a handle.
+      ; the brand-new KuroCat.exe cleanly even if AV or an MCP child still holds a handle.
       Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
       ClearErrors
       Rename "$INSTDIR\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe.old"
@@ -48,7 +48,6 @@
 !macro NSIS_HOOK_POSTINSTALL
   ; Clean up any renamed-aside previous executable if unlocked now
   Delete "$INSTDIR\${MAINBINARYNAME}.exe.old"
-  ; Remove legacy <=v5.1.1 autostart registry values (KuroCat era) if present
+  ; Remove legacy <=v4.2 autostart registry value if present
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "KuroCatPet"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "KuroCat"
 !macroend

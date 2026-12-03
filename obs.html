@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>DesktopPet OBS Browser Source</title>
+    <title>KuroCat OBS Browser Source</title>
     <style>
       * {
         box-sizing: border-box;
@@ -137,11 +137,41 @@
         background: rgba(255, 86, 86, 0.28);
         color: #ff9c9c;
       }
-      .agent-bubble {
+      /* 多会话气泡栈：以猫头/贴边猫头上方为底锚，新增任务向上堆叠，避免遮挡猫咪 */
+      .agent-bubble-stack {
         position: fixed;
-        top: 8px;
+        bottom: var(--agent-bubble-bottom, calc(100vh - 56px));
         left: 50%;
         transform: translateX(-50%);
+        display: flex;
+        flex-direction: column-reverse;
+        align-items: center;
+        gap: 4px;
+        max-width: 88vw;
+        pointer-events: none;
+        z-index: 50;
+      }
+      .agent-bubble-stack[data-peek='left'] {
+        left: 6px;
+        right: auto;
+        transform: none;
+        align-items: flex-start;
+        max-width: calc(100vw - 12px);
+      }
+      .agent-bubble-stack[data-peek='right'] {
+        left: auto;
+        right: 6px;
+        transform: none;
+        align-items: flex-end;
+        max-width: calc(100vw - 12px);
+      }
+      .agent-bubble-stack.hidden {
+        display: none;
+      }
+      .agent-bubble {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 6px;
         max-width: 88vw;
         padding: 4px 11px;
         border-radius: 999px;
@@ -159,6 +189,51 @@
         box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
         z-index: 50;
       }
+      .agent-bubble-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      @media (max-width: 340px) {
+        .agent-bubble-stack {
+          max-width: calc(100vw - 12px);
+          gap: 4px;
+        }
+        .agent-bubble {
+          max-width: 100%;
+          padding: 4.5px 10px;
+          border-radius: 14px;
+          font-size: 11.5px;
+          line-height: 1.32;
+          white-space: normal;
+          text-align: center;
+        }
+        .agent-bubble-text {
+          white-space: normal;
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 3;
+          overflow-wrap: anywhere;
+          word-break: break-word;
+        }
+      }
+      @media (max-width: 220px) {
+        .agent-bubble-stack {
+          max-width: calc(100vw - 6px);
+          gap: 3px;
+        }
+        .agent-bubble {
+          padding: 3.5px 8px;
+          border-radius: 12px;
+          font-size: 10.5px;
+          line-height: 1.26;
+        }
+      }
+      .agent-bubble.leaving {
+        opacity: 0;
+        transition: opacity 0.18s ease-in;
+      }
       .agent-bubble[data-tone='working'] { border-color: rgba(200, 245, 56, 0.65); color: #e9ff9b; }
       .agent-bubble[data-tone='thinking'] { border-color: rgba(114, 196, 255, 0.65); color: #cdeaff; }
       .agent-bubble[data-tone='waiting'] { border-color: rgba(255, 191, 71, 0.75); color: #ffe09e; }
@@ -167,12 +242,12 @@
     </style>
   </head>
   <body>
-    <canvas id="obs-canvas" aria-label="DesktopPet OBS Transparent Source"></canvas>
-    <canvas id="obs-canvas-3d" class="hidden" aria-label="DesktopPet OBS 3D Transparent Source"></canvas>
-    <div id="live-toolbar" class="hidden" role="toolbar" aria-label="DesktopPet Live Chroma Controls">
+    <canvas id="obs-canvas" aria-label="KuroCat OBS Transparent Source"></canvas>
+    <canvas id="obs-canvas-3d" class="hidden" aria-label="KuroCat OBS 3D Transparent Source"></canvas>
+    <div id="live-toolbar" class="hidden" role="toolbar" aria-label="KuroCat Live Chroma Controls">
       <span class="live-grip" title="拖动窗口">
         <span class="live-grip-dots" aria-hidden="true">⋮⋮</span>
-        <span>DesktopPet Live</span>
+        <span>KuroCat Live</span>
       </span>
       <span class="live-sep" aria-hidden="true"></span>
       <div class="live-swatches" role="group" aria-label="Chroma Key Background">
@@ -206,11 +281,11 @@
         type="button"
         id="live-close-btn"
         class="live-close-btn"
-        aria-label="Close DesktopPet Live"
+        aria-label="Close KuroCat Live"
         title="关闭直播采集窗口"
       >×</button>
     </div>
-    <div id="agent-bubble" class="agent-bubble hidden" role="status" aria-live="polite"></div>
+    <div id="agent-bubble" class="agent-bubble-stack hidden" role="status" aria-live="polite"></div>
     <script type="module" src="/src/obsMain.ts"></script>
   </body>
 </html>

@@ -1,17 +1,45 @@
-# 安全说明 / Security Policy
+# Security Policy & Official Distribution Channels
 
-## 下载渠道
+## Official Distribution Channels (ONLY Trusted Sources)
 
-DesktopPet 是社区二次开发分支，**不是 KuroCat 官方版本**。
+KuroCat is developed and maintained exclusively by **Qianyi (`@qianyiai`)**. Only the following distribution channels are official:
 
-- 本项目的唯一发布渠道是**本仓库的 Releases**。
-- 本项目与 `kurocat.org` / `qianyiai/KuroCat` 官方版本无关，也不从任何第三方站点分发可执行文件。
-- 如果你从别处下载到名为 `DesktopPet.exe` 的安装包，请核对是否来自本仓库 Releases，并自行做病毒扫描。
+1. **Official Website & Verified CDN**: `https://kurocat.org/` (Downloads & SHA-256: `https://kurocat.org/download/`)
+2. **Official Quark Cloud Mirror (China — Win / macOS / Android)**: `https://pan.quark.cn/s/673684ea4103` (folder `KuroCat 谦一_官方`, share code `/~f3813cZv6O~:/`)
+3. **Official GitHub Repository & Releases**: `https://github.com/qianyiai/KuroCat`
+4. **Official macOS Homebrew Tap**: `https://github.com/qianyiai/homebrew-tap` (`brew install --cask qianyiai/tap/kurocat`)
 
-## 报告安全问题
+Every official release publishes 64-character **SHA-256 checksums** on both GitHub Releases and `https://kurocat.org/download/`.
 
-如发现本项目源码或构建产物中的安全问题，请通过 GitHub Issues 反馈，并尽量提供复现步骤与影响范围。涉及未公开漏洞的细节请勿在公开 Issue 里贴出，可先在仓库安全页使用 Private vulnerability reporting。
+---
 
-## 上游项目
+## Active Security Advisory: Impersonation & Suspected Malware Site (`kurocat.net`)
 
-上游 KuroCat 官方渠道与防伪公告请查阅其官方仓库 [`qianyiai/KuroCat`](https://github.com/qianyiai/KuroCat) 的 `SECURITY.md`。本分支不对上游官方渠道的真实性做背书。
+**Date Published**: 2026-11-26  
+**Advisory URL**: https://kurocat.org/en/security/ (中文: https://kurocat.org/security/)
+
+We have identified an unaffiliated impersonation website (**`kurocat.net`**, registered 2026-11-24 via NameSilo, proxied via Cloudflare) spoofing the official KuroCat website and distributing an unauthorized, heavily padded Windows archive directly from its own server while linking other platforms to our real GitHub repository as a decoy.
+
+### Indicators of Compromise (IoCs)
+
+- **Fake Website**: `https://kurocat.net/` · `https://kurocat.net/downloads.html`
+- **Unauthorized Payload URL**: `https://kurocat.net/KuroCat.v5.1.0.zip`
+- **Archive Size**: `67,371,456` bytes (`64.25 MB`)
+- **Archive SHA-256**: `19ad10c48a7448584f1d00aa086f52b38231bacd659f04e83d3cefc60209796d`
+- **Suspicious Contents Inside Archive**:
+  - `KuroCat.v5.1.0/KuroCat.exe` (`37,666,577` bytes / `35.92 MB`, CRC32 `0e67ba17`) — **NOT an official KuroCat binary** (official `v5.1.0` Windows 10/11 NSIS installer is `KuroCat-5.1.0-x64-setup.exe`, `2,265,943` bytes / `2.16 MB`, SHA-256 `c9d49aeab4b6433cfd2ad10e6032e8b47819f50bbba39dc7133c021d50a01f9f`; official `v5.1.2` installer is `2.23 MB`).
+  - `KuroCat.v5.1.0/bin/resources.pak` (`50,331,648` bytes = exact `48.00 MiB`, STORED uncompressed) — **does not exist in KuroCat**; classic scanner/AV size-evasion padding.
+  - `KuroCat.v5.1.0/bin/versions.dat` (`2,097,152` bytes = exact `2.00 MiB`, STORED uncompressed) — **does not exist in KuroCat**.
+  - `KuroCat.v5.1.0/config.ini`, `docs/usage.txt` — **do not exist in KuroCat**.
+
+### If You Downloaded or Executed Files from `kurocat.net`
+
+1. **Disconnect the affected Windows PC from the internet** immediately.
+2. **Delete the downloaded ZIP and extracted `KuroCat.v5.1.0` folder**.
+3. Run a full offline/deep scan with **Windows Defender (Microsoft Defender Offline)** and a reputable second-opinion scanner (e.g., Malwarebytes).
+4. **From a separate, clean device**, rotate passwords, sign out active browser sessions, and revoke API tokens / SSH keys / crypto wallets that were stored in browsers or locally on the affected machine.
+5. Reinstall KuroCat **only** from `https://kurocat.org/download/` or `https://github.com/qianyiai/KuroCat/releases` and verify the SHA-256 hash before running.
+
+## Reporting Security Issues or Impersonation Sites
+
+Please report vulnerabilities or fake distribution domains via [GitHub Issues](https://github.com/qianyiai/KuroCat/issues) or GitHub Private Vulnerability Reporting on `qianyiai/KuroCat`.

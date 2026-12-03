@@ -601,9 +601,11 @@ dependencies = [
 
 [[package]]
 name = "desktop-pet"
-version = "1.0.9"
+version = "1.1.0"
 dependencies = [
  "block2",
+ "cc",
+ "gtk",
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
@@ -613,7 +615,10 @@ dependencies = [
  "sysinfo",
  "tauri",
  "tauri-build",
+ "webkit2gtk",
+ "webview2-com",
  "windows 0.58.0",
+ "windows-core 0.62.2",
  "windows-sys 0.59.0",
 ]
 

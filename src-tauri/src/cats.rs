@@ -120,7 +120,7 @@ pub struct CatSkinConfig {
     #[serde(default)]
     pub accent_side_color: Option<String>,
 
-    // Optional contour & full facial sculpting overrides (v1.0.0+; omit to keep classic round cat!)
+    // Optional contour & full facial sculpting overrides (v5.1.3+; omit to keep classic round cat!)
     // faceShape: "round" | "square" | "wide" | "fox" | "oval"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face_shape: Option<String>,
@@ -210,17 +210,6 @@ pub struct CatSkinConfig {
     // Unique pet birthmarks / patches
     #[serde(default)]
     pub spots: Vec<CatSpot>,
-
-    // Species-level structural shape: cat | dog | fox | panda | bunny | penguin | frog
-    #[serde(default)]
-    pub species: Option<String>,
-    // Muzzle (snout) protrusion 0..1; None means species default
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub muzzle_length: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub muzzle_width: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub muzzle_color: Option<String>,
 }
 
 fn default_eye_top() -> String {
@@ -555,16 +544,15 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#2563eb".to_string()),
             ..Default::default()
         },
+        // 奶娃（奶蛙）：专属四帧精灵，和大肥鱼一样强制 2D。
         CatSkinConfig {
             id: "naiwa".to_string(),
-            species: Some("frog".to_string()),
             name: "奶娃".to_string(),
             emoji: Some("🐸".to_string()),
             builtin: true,
             fur_color: "#8fbe5a".to_string(),
             fur_secondary_color: Some("#6f9f45".to_string()),
             outline_color: Some("#3c5c2c".to_string()),
-            pattern: Some("solid".to_string()),
             belly_bib_color: Some("#d8e9bf".to_string()),
             eye_color_top: "#1c1c1c".to_string(),
             pupil_color: Some("#101010".to_string()),
@@ -572,396 +560,6 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             paw_color: Some("#a8cf7c".to_string()),
             accent_color: Some("#c7e39a".to_string()),
             accent_side_color: Some("#6f9f45".to_string()),
-            ..Default::default()
-        },
-        // ---- Non-cat animal presets (whiskerLength=0 hides whiskers on purpose) ----
-        CatSkinConfig {
-            id: "shiba".to_string(),
-            species: Some("dog".to_string()),
-            name: "柴犬".to_string(),
-            emoji: Some("🐕".to_string()),
-            builtin: true,
-            fur_color: "#d98b3f".to_string(),
-            fur_secondary_color: Some("#c97b31".to_string()),
-            outline_color: Some("#6b4220".to_string()),
-            pattern: Some("solid".to_string()),
-            belly_bib_color: Some("#f6e8d2".to_string()),
-            ear_outer_color: Some("#b25e22".to_string()),
-            ear_inner_color: Some("#e8b48c".to_string()),
-            tail_color: Some("#d98b3f".to_string()),
-            tail_tip_color: Some("#f6e8d2".to_string()),
-            tail_fluffy: Some(true),
-            eye_color_top: "#5a3a1e".to_string(),
-            eye_color_bottom: Some("#8a5a2e".to_string()),
-            pupil_shape: Some("round".to_string()),
-            eye_tilt: Some(-0.16),
-            nose_shape: Some("round".to_string()),
-            nose_color: Some("#26211f".to_string()),
-            mouth_shape: Some("smile".to_string()),
-            whisker_length: Some(0.0),
-            arm_color: Some("#d98b3f".to_string()),
-            paw_color: Some("#f6e8d2".to_string()),
-            face_shape: Some("wide".to_string()),
-            jaw_squareness: Some(0.45),
-            ear_shape: Some("tall".to_string()),
-            ear_scale: Some(1.08),
-            accent_color: Some("#ffb347".to_string()),
-            accent_side_color: Some("#cc7a16".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "fox".to_string(),
-            species: Some("fox".to_string()),
-            name: "小狐狸".to_string(),
-            emoji: Some("🦊".to_string()),
-            builtin: true,
-            fur_color: "#e07b39".to_string(),
-            fur_secondary_color: Some("#c96a2b".to_string()),
-            outline_color: Some("#5d3418".to_string()),
-            pattern: Some("solid".to_string()),
-            belly_bib_color: Some("#fdf6e8".to_string()),
-            ear_outer_color: Some("#c96a2b".to_string()),
-            ear_tip_color: Some("#3a261c".to_string()),
-            ear_inner_color: Some("#f0c3a0".to_string()),
-            tail_color: Some("#e07b39".to_string()),
-            tail_tip_color: Some("#fdf6e8".to_string()),
-            tail_fluffy: Some(true),
-            eye_color_top: "#c8912a".to_string(),
-            eye_color_bottom: Some("#e8bf5a".to_string()),
-            pupil_shape: Some("slit".to_string()),
-            eye_squint: Some(0.42),
-            eye_tilt: Some(0.28),
-            nose_shape: Some("wide".to_string()),
-            nose_color: Some("#2b211c".to_string()),
-            mouth_shape: Some("flat".to_string()),
-            whisker_length: Some(0.0),
-            arm_color: Some("#e07b39".to_string()),
-            paw_color: Some("#3a261c".to_string()),
-            face_shape: Some("fox".to_string()),
-            jaw_squareness: Some(0.88),
-            ear_shape: Some("tall".to_string()),
-            ear_scale: Some(1.22),
-            ear_tilt: Some(0.12),
-            accent_color: Some("#ff9d4d".to_string()),
-            accent_side_color: Some("#c96a2b".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "panda".to_string(),
-            species: Some("panda".to_string()),
-            name: "熊猫".to_string(),
-            emoji: Some("🐼".to_string()),
-            builtin: true,
-            fur_color: "#f7f7f2".to_string(),
-            fur_secondary_color: Some("#e9e9e2".to_string()),
-            outline_color: Some("#2c2c30".to_string()),
-            pattern: Some("solid".to_string()),
-            ear_outer_color: Some("#1c1c1e".to_string()),
-            ear_inner_color: Some("#4a4a4e".to_string()),
-            ear_scale: Some(0.78),
-            tail_color: Some("#f7f7f2".to_string()),
-            eye_color_top: "#f7f7f2".to_string(),
-            eye_color_bottom: Some("#f7f7f2".to_string()),
-            pupil_color: Some("#111113".to_string()),
-            pupil_shape: Some("round".to_string()),
-            nose_shape: Some("round".to_string()),
-            nose_color: Some("#1c1c1e".to_string()),
-            mouth_shape: Some("flat".to_string()),
-            whisker_length: Some(0.0),
-            arm_color: Some("#1c1c1e".to_string()),
-            paw_color: Some("#1c1c1e".to_string()),
-            face_shape: Some("round".to_string()),
-            spots: vec![
-                CatSpot {
-                    part: "head".to_string(),
-                    x: -0.34,
-                    y: -0.12,
-                    rx: 21.0,
-                    ry: 26.0,
-                    rotation: -0.2,
-                    color: "#1c1c1e".to_string(),
-                    opacity: 0.92,
-                },
-                CatSpot {
-                    part: "head".to_string(),
-                    x: 0.34,
-                    y: -0.12,
-                    rx: 21.0,
-                    ry: 26.0,
-                    rotation: 0.2,
-                    color: "#1c1c1e".to_string(),
-                    opacity: 0.92,
-                },
-            ],
-            accent_color: Some("#7ec850".to_string()),
-            accent_side_color: Some("#3f8a2a".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "bunny".to_string(),
-            species: Some("bunny".to_string()),
-            name: "兔子".to_string(),
-            emoji: Some("🐰".to_string()),
-            builtin: true,
-            fur_color: "#f4ece6".to_string(),
-            fur_secondary_color: Some("#e8ddd6".to_string()),
-            outline_color: Some("#8a7568".to_string()),
-            ear_outer_color: Some("#f4ece6".to_string()),
-            ear_inner_color: Some("#f2b8c6".to_string()),
-            ear_tip_color: Some("#f2b8c6".to_string()),
-            tail_color: Some("#ffffff".to_string()),
-            tail_fluffy: Some(true),
-            eye_color_top: "#6b4a3a".to_string(),
-            eye_color_bottom: Some("#9a6a52".to_string()),
-            pupil_shape: Some("round".to_string()),
-            nose_shape: Some("small".to_string()),
-            nose_color: Some("#f08a9e".to_string()),
-            mouth_shape: Some("w".to_string()),
-            whisker_length: Some(0.0),
-            blush_color: Some("#f4b0bc".to_string()),
-            arm_color: Some("#f4ece6".to_string()),
-            paw_color: Some("#fdfaf6".to_string()),
-            face_shape: Some("oval".to_string()),
-            ear_shape: Some("tall".to_string()),
-            ear_scale: Some(1.55),
-            ear_spacing: Some(0.86),
-            accent_color: Some("#f4a9c0".to_string()),
-            accent_side_color: Some("#d97a9c".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "penguin".to_string(),
-            species: Some("penguin".to_string()),
-            name: "企鹅".to_string(),
-            emoji: Some("🐧".to_string()),
-            builtin: true,
-            fur_color: "#25292f".to_string(),
-            fur_secondary_color: Some("#1a1d22".to_string()),
-            pattern: Some("tuxedo".to_string()),
-            belly_bib_color: Some("#fbfbf7".to_string()),
-            ear_outer_color: Some("#1a1d22".to_string()),
-            ear_scale: Some(0.55),
-            tail_color: Some("#25292f".to_string()),
-            eye_color_top: "#f5f5f0".to_string(),
-            eye_color_bottom: Some("#f5f5f0".to_string()),
-            pupil_color: Some("#111318".to_string()),
-            pupil_shape: Some("dot".to_string()),
-            nose_shape: Some("wide".to_string()),
-            nose_color: Some("#f0a020".to_string()),
-            mouth_shape: Some("flat".to_string()),
-            whisker_length: Some(0.0),
-            arm_color: Some("#25292f".to_string()),
-            paw_color: Some("#f0a020".to_string()),
-            face_shape: Some("oval".to_string()),
-            ear_shape: Some("small".to_string()),
-            accent_color: Some("#5cc8ff".to_string()),
-            accent_side_color: Some("#2a86c4".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "frog".to_string(),
-            species: Some("frog".to_string()),
-            name: "青蛙".to_string(),
-            emoji: Some("🐸".to_string()),
-            builtin: true,
-            fur_color: "#6fbf4a".to_string(),
-            fur_secondary_color: Some("#5aa83a".to_string()),
-            outline_color: Some("#356b22".to_string()),
-            belly_bib_color: Some("#d8efb4".to_string()),
-            ear_outer_color: Some("#6fbf4a".to_string()),
-            ear_scale: Some(0.55),
-            eye_color_top: "#f5f5e8".to_string(),
-            eye_color_bottom: Some("#f5f5e8".to_string()),
-            pupil_color: Some("#16210f".to_string()),
-            pupil_shape: Some("round".to_string()),
-            eye_scale: Some(1.28),
-            eye_spacing: Some(1.28),
-            nose_shape: Some("none".to_string()),
-            mouth_shape: Some("smile".to_string()),
-            mouth_scale: Some(1.45),
-            whisker_length: Some(0.0),
-            blush_color: Some("#a8d878".to_string()),
-            arm_color: Some("#6fbf4a".to_string()),
-            paw_color: Some("#d8efb4".to_string()),
-            face_shape: Some("wide".to_string()),
-            head_width: Some(1.2),
-            accent_color: Some("#a8e063".to_string()),
-            accent_side_color: Some("#5aa83a".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "chiikawa".to_string(),
-            species: Some("chiikawa".to_string()),
-            name: "吉伊卡哇".to_string(),
-            emoji: Some("🐹".to_string()),
-            builtin: true,
-            fur_color: "#fdfbf7".to_string(),
-            fur_secondary_color: Some("#efe9df".to_string()),
-            outline_color: Some("#c9c1b4".to_string()),
-            eye_color_top: "#3a3a44".to_string(),
-            eye_color_bottom: Some("#5a5a68".to_string()),
-            pupil_color: Some("#2a2a32".to_string()),
-            pupil_shape: Some("round".to_string()),
-            nose_shape: Some("small".to_string()),
-            nose_color: Some("#e8a0a8".to_string()),
-            mouth_shape: Some("w".to_string()),
-            mouth_color: Some("#5a5a62".to_string()),
-            blush_color: Some("#ffb3bf".to_string()),
-            blush_always: Some(true),
-            blush_scale: Some(1.25),
-            face_shape: Some("round".to_string()),
-            head_width: Some(1.18),
-            body_chubbiness: Some(1.12),
-            ear_shape: Some("round".to_string()),
-            ear_scale: Some(0.6),
-            ear_spacing: Some(0.92),
-            eye_scale: Some(1.05),
-            whisker_length: Some(0.0),
-            paw_color: Some("#fdfbf7".to_string()),
-            accent_color: Some("#ffd166".to_string()),
-            accent_side_color: Some("#e8a94a".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "grasscow".to_string(),
-            species: Some("grasscow".to_string()),
-            name: "草地牛".to_string(),
-            emoji: Some("🐮".to_string()),
-            builtin: true,
-            fur_color: "#f7f4ee".to_string(),
-            fur_secondary_color: Some("#1b1b1e".to_string()),
-            outline_color: Some("#3a3a40".to_string()),
-            pattern: Some("solid".to_string()),
-            belly_bib_color: Some("#fdfcf8".to_string()),
-            eye_color_top: "#26262c".to_string(),
-            pupil_color: Some("#15151a".to_string()),
-            pupil_shape: Some("round".to_string()),
-            nose_shape: Some("wide".to_string()),
-            nose_color: Some("#e8a0a8".to_string()),
-            mouth_shape: Some("flat".to_string()),
-            mouth_color: Some("#3a3a42".to_string()),
-            face_shape: Some("wide".to_string()),
-            head_width: Some(1.1),
-            jaw_squareness: Some(0.5),
-            body_chubbiness: Some(1.18),
-            ear_shape: Some("small".to_string()),
-            ear_scale: Some(0.82),
-            ear_tilt: Some(0.42),
-            ear_outer_color: Some("#1b1b1e".to_string()),
-            eye_tilt: Some(-0.46),
-            eye_squint: Some(0.3),
-            eyebrow_style: Some("worried".to_string()),
-            whisker_length: Some(0.0),
-            arm_color: Some("#f7f4ee".to_string()),
-            paw_color: Some("#1b1b1e".to_string()),
-            spots: vec![
-                CatSpot { part: "head".to_string(), x: 0.0, y: -0.6, rx: 6.0, ry: 24.0, rotation: 0.0, color: "#1b1b1e".to_string(), opacity: 0.92 },
-                CatSpot { part: "head".to_string(), x: -0.58, y: -0.22, rx: 30.0, ry: 26.0, rotation: 0.4, color: "#1b1b1e".to_string(), opacity: 0.92 },
-                CatSpot { part: "head".to_string(), x: 0.78, y: -0.5, rx: 22.0, ry: 20.0, rotation: -0.3, color: "#1b1b1e".to_string(), opacity: 0.92 },
-                CatSpot { part: "body".to_string(), x: -0.35, y: 0.15, rx: 26.0, ry: 24.0, rotation: 0.2, color: "#1b1b1e".to_string(), opacity: 0.92 },
-                CatSpot { part: "body".to_string(), x: 0.45, y: 0.42, rx: 22.0, ry: 20.0, rotation: -0.5, color: "#1b1b1e".to_string(), opacity: 0.92 },
-            ],
-            accent_color: Some("#9ad35a".to_string()),
-            accent_side_color: Some("#5a9b32".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "capybara".to_string(),
-            species: Some("capybara".to_string()),
-            name: "水豚噜噜".to_string(),
-            emoji: Some("🦫".to_string()),
-            builtin: true,
-            fur_color: "#f2b843".to_string(),
-            fur_secondary_color: Some("#d99a2b".to_string()),
-            outline_color: Some("#8f6230".to_string()),
-            eye_color_top: "#151515".to_string(),
-            pupil_color: Some("#151515".to_string()),
-            pupil_shape: Some("dot".to_string()),
-            nose_shape: Some("wide".to_string()),
-            nose_color: Some("#9c6b34".to_string()),
-            mouth_shape: Some("flat".to_string()),
-            mouth_color: Some("#6f4a26".to_string()),
-            face_shape: Some("oval".to_string()),
-            head_width: Some(1.12),
-            jaw_squareness: Some(0.15),
-            body_chubbiness: Some(1.22),
-            ear_shape: Some("small".to_string()),
-            ear_scale: Some(0.55),
-            ear_outer_color: Some("#d99a2b".to_string()),
-            whisker_length: Some(0.4),
-            whisker_color: Some("#9c6b34".to_string()),
-            paw_color: Some("#d99a2b".to_string()),
-            spots: vec![
-                CatSpot { part: "head".to_string(), x: 0.08, y: -0.84, rx: 18.0, ry: 15.0, rotation: 0.0, color: "#f5883a".to_string(), opacity: 0.95 },
-            ],
-            accent_color: Some("#f0a04a".to_string()),
-            accent_side_color: Some("#c47a2a".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "loopy".to_string(),
-            species: Some("loopy".to_string()),
-            name: "露比".to_string(),
-            emoji: Some("🩷".to_string()),
-            builtin: true,
-            fur_color: "#ff9fb5".to_string(),
-            fur_secondary_color: Some("#f08aa3".to_string()),
-            outline_color: Some("#c97a8e".to_string()),
-            eye_color_top: "#151515".to_string(),
-            eye_color_bottom: Some("#151515".to_string()),
-            pupil_color: Some("#151515".to_string()),
-            pupil_shape: Some("dot".to_string()),
-            nose_shape: Some("small".to_string()),
-            nose_color: Some("#6d1d53".to_string()),
-            mouth_shape: Some("open".to_string()),
-            mouth_color: Some("#c0506a".to_string()),
-            blush_color: Some("#ff8fa8".to_string()),
-            blush_always: Some(true),
-            blush_scale: Some(1.1),
-            face_shape: Some("round".to_string()),
-            head_width: Some(1.16),
-            body_chubbiness: Some(1.18),
-            ear_shape: Some("small".to_string()),
-            ear_scale: Some(0.48),
-            ear_spacing: Some(1.18),
-            ear_outer_color: Some("#f08aa3".to_string()),
-            whisker_length: Some(0.0),
-            paw_color: Some("#ff9fb5".to_string()),
-            tail_fluffy: Some(true),
-            tail_tip_color: Some("#f08aa3".to_string()),
-            accent_color: Some("#ffd1dc".to_string()),
-            accent_side_color: Some("#f0a0b4".to_string()),
-            ..Default::default()
-        },
-        CatSkinConfig {
-            id: "bubu".to_string(),
-            species: Some("bubu".to_string()),
-            name: "一二布布".to_string(),
-            emoji: Some("🧸".to_string()),
-            builtin: true,
-            fur_color: "#b98a63".to_string(),
-            fur_secondary_color: Some("#8a5a3c".to_string()),
-            outline_color: Some("#5e3d28".to_string()),
-            eye_color_top: "#151515".to_string(),
-            eye_color_bottom: Some("#151515".to_string()),
-            pupil_color: Some("#151515".to_string()),
-            pupil_shape: Some("round".to_string()),
-            nose_shape: Some("small".to_string()),
-            nose_color: Some("#4a3324".to_string()),
-            mouth_shape: Some("smile".to_string()),
-            mouth_color: Some("#151515".to_string()),
-            face_shape: Some("round".to_string()),
-            head_width: Some(1.1),
-            body_chubbiness: Some(1.14),
-            ear_shape: Some("round".to_string()),
-            ear_scale: Some(0.94),
-            ear_spacing: Some(1.04),
-            ear_inner_color: Some("#5b3a24".to_string()),
-            whisker_length: Some(0.0),
-            belly_bib_color: Some("#f0d8bc".to_string()),
-            paw_color: Some("#8a5a3c".to_string()),
-            accent_color: Some("#d9a066".to_string()),
-            accent_side_color: Some("#b98a63".to_string()),
             ..Default::default()
         },
     ]
@@ -1260,24 +858,6 @@ pub fn sanitize_and_validate_cat(cat: &mut CatSkinConfig) -> Result<(), String> 
         }
     }
 
-    if let Some(sp) = cat.species.as_deref() {
-        let clean = sp.trim().to_ascii_lowercase();
-        cat.species = match clean.as_str() {
-            "cat" | "dog" | "fox" | "panda" | "bunny" | "penguin" | "frog" | "chiikawa"
-            | "grasscow" | "capybara" | "loopy" | "bubu" => Some(clean),
-            "" => None,
-            _ => {
-                return Err(format!(
-                    "Invalid species '{}'. Expected one of: cat, dog, fox, panda, bunny, penguin, frog, chiikawa, grasscow, capybara, loopy, bubu.",
-                    sp
-                ));
-            }
-        };
-    }
-    cat.muzzle_length = cat.muzzle_length.map(|v| v.clamp(0.0, 1.0));
-    cat.muzzle_width = cat.muzzle_width.map(|v| v.clamp(0.3, 1.2));
-    validate_opt_color("muzzleColor", &mut cat.muzzle_color)?;
-
     cat.head_width = cat.head_width.map(|v| v.clamp(0.78, 1.32));
     cat.jaw_squareness = cat.jaw_squareness.map(|v| v.clamp(0.0, 1.0));
     cat.ear_scale = cat.ear_scale.map(|v| v.clamp(0.55, 1.55));
@@ -1377,7 +957,7 @@ pub fn cat_exists(id: &str) -> bool {
 
 pub fn cat_schema_guide() -> serde_json::Value {
     serde_json::json!({
-        "description": "DesktopPet Custom Animal Skin Schema (v1.0.0). Pass any JSON to upsert_cat (with activate: true) or partially modify an existing cat with patch_cat — hot-reloads live in both 2D & 3D!",
+        "description": "KuroCat Custom Cat Skin Schema. Pass any JSON to upsert_cat (with activate: true) or partially modify an existing cat with patch_cat — hot-reloads live in both 2D & 3D!",
         "patterns": {
             "solid": "Single coat color (e.g., British Shorthair blue, white Persian, golden chinchilla, black cat, capybara)",
             "bicolor": "Ragdoll / bicolor inverted-V face mask (uses maskColor, foreheadBridgeColor, flankColor)",
@@ -1389,13 +969,13 @@ pub fn cat_schema_guide() -> serde_json::Value {
         "contourOptions": {
             "faceShape": {
                 "values": ["round", "square", "wide", "fox", "oval"],
-                "guide": "round = classic chubby cat; square = boxy Tibetan fox (藏狐方脸); wide = bold broad tiger/bear/lion cheeks (老虎宽腮); fox = sleek tapered fox/shiba chin; oval = taller bunny/capybara face"
+                "guide": "round = classic chubby cat; square = boxy Tibetan fox (藏狐方脸); wide = bold broad tiger/bear/lion cheeks (老虎宽腮); fox = sleek tapered fox chin; oval = taller bunny/capybara face"
             },
             "headWidth": "Horizontal head width multiplier (0.78..1.32, default 1.0)",
             "jawSquareness": "Jaw/cheek angularity (0.0..1.0; 0.85..0.95 creates a crisp square face)",
             "earShape": {
                 "values": ["cat", "round", "tall", "small", "wide", "folded", "floppy"],
-                "guide": "cat = pointed cat ears; round = tiger/panda/bear round ears; tall = fox/bunny/corgi tall ears; small = Tibetan fox compact ears; wide = fennec flared ears; folded = Scottish Fold bent ears (折耳猫); floppy = puppy/lop-bunny hanging ears (垂耳狗/兔)"
+                "guide": "cat = pointed cat ears; round = tiger/panda/bear round ears; tall = fox/bunny tall ears; small = Tibetan fox compact ears; wide = fennec flared ears; folded = Scottish Fold bent ears (折耳猫); floppy = lop-bunny hanging ears (垂耳兔)"
             },
             "earScale": "Ear size multiplier (0.55..1.55, default 1.0)",
             "earSpacing": "Horizontal ear spread multiplier (0.70..1.35, default 1.0)",
@@ -1407,17 +987,17 @@ pub fn cat_schema_guide() -> serde_json::Value {
             "eyeAspect": "Eye height/width ratio (0.60 sleek narrow almond .. 1.40 big tall round eyes, default 1.0)",
             "eyeSpacing": "Horizontal eye distance multiplier (0.72 close-set .. 1.35 wide-set, default 1.0)",
             "eyeOffsetY": "Vertical eye placement (-1.0 higher on forehead .. +1.0 lower cute baby face, default 0.0)",
-            "eyeTilt": "Outer eye corner slant in radians (-0.50 droopy puppy eyes .. +0.50 upturned fox eyes, default 0.0)",
+            "eyeTilt": "Outer eye corner slant in radians (-0.50 droopy gentle eyes .. +0.50 upturned fox eyes, default 0.0)",
             "eyeSquint": "Resting upper-eyelid droop (0.0..0.75; e.g. 0.50 for Tibetan fox deadpan gaze)",
             "pupilShape": {
                 "values": ["oval", "round", "slit", "dot", "star"],
-                "guide": "oval = classic cat oval; round = big anime/puppy pupil; slit = sharp vertical cat slit; dot = tiny kawaii bead/button eyes (Shiba/hamster/Snoopy); star = sparkling 4-point star pupil"
+                "guide": "oval = classic cat oval; round = big anime pupil; slit = sharp vertical cat slit; dot = tiny kawaii bead/button eyes (hamster/minimalist); star = sparkling 4-point star pupil"
             },
             "pupilScale": "Pupil size multiplier (0.40..1.45, default 1.0)",
-            "heterochromia": "Set rightEyeColorTop (and optional rightEyeColorBottom) differently from eyeColorTop/eyeColorBottom for odd-eyed pets (异瞳/鸳鸯眼)!",
+            "heterochromia": "Set rightEyeColorTop (and optional rightEyeColorBottom) differently from eyeColorTop/eyeColorBottom for odd-eyed cats (异瞳/鸳鸯眼)!",
             "noseShape": {
                 "values": ["cat", "round", "wide", "small", "none"],
-                "guide": "cat = inverted triangle; round = dog/bear button nose; wide = tiger/capybara snout; small = tiny cute dot; none = hide nose"
+                "guide": "cat = inverted triangle; round = bear button nose; wide = tiger/capybara snout; small = tiny cute dot; none = hide nose"
             },
             "noseScale": "Nose size multiplier (0.50..1.80, default 1.0)",
             "noseOffsetY": "Vertical nose placement (-1.0 higher .. +1.0 lower, default 0.0)",
@@ -1427,10 +1007,10 @@ pub fn cat_schema_guide() -> serde_json::Value {
             },
             "mouthScale": "Mouth size/width multiplier (0.55..1.70, default 1.0)",
             "mouthOffsetY": "Vertical mouth placement (-1.0 higher .. +1.0 lower, default 0.0)",
-            "whiskerLength": "Whisker length multiplier (0.0 hides whiskers for dogs/bears/anime .. 1.60 long whiskers, default 1.0)",
+            "whiskerLength": "Whisker length multiplier (0.0 hides whiskers .. 1.60 long whiskers, default 1.0)",
             "eyebrowStyle": {
                 "values": ["none", "soft", "thick", "angry", "worried"],
-                "guide": "none = hidden; soft = thin arched brows; thick = adorable Shiba/husky dot-oval brows (豆豆眉); angry = fierce slanted brows; worried = sympathetic upturned-inner brows (八字眉)"
+                "guide": "none = hidden; soft = thin arched brows; thick = adorable bold oval brows (豆豆眉); angry = fierce slanted brows; worried = sympathetic upturned-inner brows (八字眉)"
             },
             "eyebrowColor": "Optional eyebrow CSS color",
             "blushAlways": "true keeps soft rosy cheeks permanently visible even when not being petted",
@@ -1570,46 +1150,6 @@ pub fn cat_schema_guide() -> serde_json::Value {
                 "blushScale": 1.15,
                 "accentColor": "#8ad4ff",
                 "accentSideColor": "#4690d8"
-            },
-            "shibaInu": {
-                "id": "shiba-inu",
-                "name": "豆豆眉柴犬",
-                "emoji": "🐕",
-                "pattern": "bicolor",
-                "faceShape": "fox",
-                "headWidth": 1.08,
-                "earShape": "tall",
-                "earScale": 0.96,
-                "earSpacing": 1.08,
-                "eyeScale": 0.86,
-                "eyeAspect": 0.92,
-                "eyeSpacing": 1.06,
-                "eyeTilt": 0.10,
-                "pupilShape": "dot",
-                "pupilScale": 0.95,
-                "eyebrowStyle": "thick",
-                "eyebrowColor": "#fff7e8",
-                "whiskerLength": 0.0,
-                "noseShape": "round",
-                "noseScale": 1.32,
-                "noseColor": "#282220",
-                "mouthShape": "smile",
-                "mouthScale": 1.18,
-                "mouthColor": "#443730",
-                "blushColor": "#f49aa6",
-                "blushAlways": true,
-                "furColor": "#e39848",
-                "maskColor": "#e39848",
-                "bellyBibColor": "#fff8ec",
-                "outlineColor": "#593b1d",
-                "earInnerColor": "#f0c8b0",
-                "tailFluffy": true,
-                "eyeColorTop": "#3b2c20",
-                "eyeColorBottom": "#5c4532",
-                "eyeCatchlight": true,
-                "pawColor": "#fff8ec",
-                "accentColor": "#f5b041",
-                "accentSideColor": "#ba7318"
             }
         }
     })
@@ -1628,7 +1168,7 @@ mod tests {
         cat.pupil_shape = Some("SLIT".to_string());
         cat.nose_shape = Some("Wide".to_string());
         cat.mouth_shape = Some("BLEP".to_string());
-        cat.eyebrow_style = Some("Shiba".to_string());
+        cat.eyebrow_style = Some("Bold".to_string());
         cat.right_eye_color_top = Some("#2c7be5".to_string());
         cat.eyebrow_color = Some("#fff7e8".to_string());
         cat.head_width = Some(2.5);

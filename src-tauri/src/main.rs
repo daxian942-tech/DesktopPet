@@ -10,5 +10,9 @@ fn main() {
         desktop_pet_lib::run_hook_cli(&args);
         return;
     }
+    if let Some(action) = desktop_pet_lib::parse_admin_autostart_cli_action(&args) {
+        let code = desktop_pet_lib::run_admin_autostart_cli(action);
+        std::process::exit(code);
+    }
     desktop_pet_lib::run();
 }

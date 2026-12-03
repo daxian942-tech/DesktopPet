@@ -6,10 +6,13 @@
     <title>DesktopPet</title>
   </head>
   <body>
-    <canvas id="pet-canvas"></canvas>
-    <canvas id="pet-canvas-3d" class="hidden"></canvas>
-    <canvas id="handover-canvas" class="hidden"></canvas>
-    <div id="agent-bubble" class="agent-bubble hidden" role="status" aria-live="polite"></div>
+    <div id="pet-stage" class="pet-stage">
+      <canvas id="pet-canvas"></canvas>
+      <canvas id="pet-canvas-3d" class="hidden"></canvas>
+    </div>
+    <div id="agent-bubble" class="agent-bubble-stack hidden" role="status" aria-live="polite"></div>
+
+    <!-- 系统监控悬浮条 + 右键样式菜单（本地特性） -->
     <div id="sys-capsule" class="sys-capsule hidden" role="status" aria-live="off" title="CPU / 内存 / 实时网速 / 本次流量">
       <div class="sys-line sys-line-metrics">
         <span class="sys-metric" data-sys-cpu-item><span class="sys-key">CPU</span><b class="sys-cpu-num" data-sys-cpu-num>0%</b></span>
@@ -25,8 +28,6 @@
         <span class="sys-pendant-up" data-sys-pendant-up>↑ 0 KB</span>
       </div>
     </div>
-
-    <!-- 右键点击悬浮监控条：样式切换 + 独立参数管理窗口 -->
     <div id="sys-context-menu" class="sys-context-menu hidden" role="menu" aria-label="系统监控设置">
       <div class="sys-ctx-head">
         <span class="sys-ctx-title">监控条设置</span>
@@ -40,32 +41,6 @@
       <button class="sys-ctx-item" data-sys-action="manage" type="button" role="menuitem">管理参数… <span>⚙</span></button>
     </div>
 
-    <!-- 提醒到点：桌宠跑到屏幕中央后弹出的大字提醒 -->
-    <div id="reminder-alert" class="reminder-alert hidden" role="alert" aria-live="assertive">
-      <span class="ra-icon">⏰</span>
-      <div class="ra-body">
-        <div class="ra-time" id="ra-time">09:00</div>
-        <div class="ra-text" id="ra-text">时间到啦</div>
-      </div>
-      <button class="ra-close" id="ra-close" type="button" aria-label="关闭提醒">✕</button>
-    </div>
-
-    <!-- Tap the pet reveals four quick-action buttons right above its head. -->
-    <div id="care-quickbar" class="care-quickbar hidden" role="toolbar" aria-label="照顾桌宠快捷操作">
-      <button class="care-quick-btn" data-care-action="feed" type="button" title="喂食" aria-label="喂食">
-        <span class="cq-emoji">🍖</span><span class="cq-label">喂食</span>
-      </button>
-      <button class="care-quick-btn" data-care-action="drink" type="button" title="喝水" aria-label="喝水">
-        <span class="cq-emoji">💧</span><span class="cq-label">喝水</span>
-      </button>
-      <button class="care-quick-btn" data-care-action="play" type="button" title="玩耍" aria-label="玩耍">
-        <span class="cq-emoji">🎾</span><span class="cq-label">玩耍</span>
-      </button>
-      <button class="care-quick-btn" data-care-action="bath" type="button" title="洗澡" aria-label="洗澡">
-        <span class="cq-emoji">🛁</span><span class="cq-label">洗澡</span>
-      </button>
-    </div>
-
     <div id="update-toast" class="update-toast hidden" role="status" aria-live="polite">
       <span class="update-toast-text" id="update-toast-text">✨ 新版本</span>
       <button class="update-toast-btn hidden" id="btn-toast-install" data-i18n="toast.btn_install" type="button">立即更新</button>
@@ -73,6 +48,14 @@
       <button class="update-toast-btn hidden" id="btn-toast-admin" data-i18n="toast.btn_admin" type="button">管理员重启</button>
       <button class="update-toast-btn secondary hidden" id="btn-toast-open" data-i18n="toast.btn_open" type="button">打开发布页</button>
       <button class="update-toast-close" id="btn-toast-close" type="button" data-i18n-title="menu.close_title" title="关闭">×</button>
+    </div>
+
+    <div id="treat-hud-pill" class="treat-hud-pill hidden" role="status" aria-live="polite">
+      <span class="treat-hud-dot" id="treat-hud-dot" aria-hidden="true"></span>
+      <span class="treat-hud-text" id="treat-hud-text"></span>
+      <span class="treat-hud-bar" aria-hidden="true">
+        <span class="treat-hud-bar-fill" id="treat-hud-bar-fill"></span>
+      </span>
     </div>
 
     <div id="tail-picker-bar" class="tail-picker-bar hidden" role="dialog" aria-label="Custom Tail Keys">
@@ -98,30 +81,16 @@
       </div>
     </div>
 
-    <div id="context-menu" class="context-menu hidden">
-      <div class="menu-header" id="menu-header">DesktopPet</div>
-      <!-- Pinned to the top: keyboard switching must be visible without scrolling. -->
-      <div class="menu-scale-row kb-quick-row">
-        <div class="scale-header">
-          <span class="menu-scale-label">⌨️ 键盘</span>
-          <span class="menu-hint">配色 / 配列 / 朝向 · 点一下即换</span>
-        </div>
-        <div class="kb-theme-pills">
-          <button class="kb-pill kb-theme-pill" data-kbtheme="oat" data-i18n="menu.kb_theme_oat" type="button">燕麦奶油</button>
-          <button class="kb-pill kb-theme-pill" data-kbtheme="mist" data-i18n="menu.kb_theme_mist" type="button">雾蓝夜航</button>
-          <button class="kb-pill kb-theme-pill" data-kbtheme="clay" data-i18n="menu.kb_theme_clay" type="button">陶土暖阳</button>
-        </div>
-        <div class="kb-pills">
-          <button class="kb-pill active" data-kblayout="65" data-i18n="menu.kb_65" type="button">65% 紧凑</button>
-          <button class="kb-pill" data-kblayout="108" data-i18n="menu.kb_108" type="button">108 全尺寸</button>
-        </div>
-        <div class="kb-pills">
-          <button class="kb-pill active" data-kborient="cat" data-i18n="menu.kb_cat" type="button">面向桌宠</button>
-          <button class="kb-pill" data-kborient="viewer" data-i18n="menu.kb_viewer" type="button">面向观众</button>
-        </div>
-      </div>
+    <template id="context-menu-tpl"><div id="context-menu" class="context-menu hidden">
+      <div class="menu-header" id="menu-header">🐈‍⬛ KuroCat 小黑猫</div>
       <div class="menu-scale-row">
-        <span class="menu-scale-label" data-i18n="menu.breed_label">角色外观（支持 MCP 定制）</span>
+        <div class="card-head">
+          <span class="menu-scale-label" data-i18n="menu.section_breed">角色外观</span>
+          <button class="handover-switch" data-action="toggle-switch-animation" type="button" role="switch" aria-checked="true" id="chk-switch-animation">
+            <span data-i18n="menu.toggle_switch_animation">老吴换班</span>
+            <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+          </button>
+        </div>
         <div class="breed-pills" id="breed-pills">
           <button class="breed-pill active" data-breed="black">🐈‍⬛ 小黑猫</button>
           <button class="breed-pill" data-breed="ragdoll">🐱 布偶猫</button>
@@ -135,25 +104,6 @@
           <button class="kb-pill" data-rendermode="2d" data-i18n="menu.render_2d" type="button">🎨 2D 经典</button>
         </div>
       </div>
-      <div class="menu-scale-row" id="pet-care-row">
-        <div class="scale-header">
-          <span class="menu-scale-label" data-i18n="menu.pet_care_label">宠物养成</span>
-          <span class="menu-hint" id="pet-care-hint">状态良好</span>
-        </div>
-        <div class="pet-care-pills">
-          <button class="kb-pill" data-action="pet-feed" type="button">🍖 喂食</button>
-          <button class="kb-pill" data-action="pet-drink" type="button">💧 喝水</button>
-          <button class="kb-pill" data-action="pet-play" type="button">🎾 玩耍</button>
-          <button class="kb-pill" data-action="pet-bath" type="button">🛁 洗澡</button>
-        </div>
-        <div class="pet-care-bars">
-          <div class="pc-bar"><span class="pc-ico">🍚</span><div class="pc-track"><div class="pc-fill" id="pc-hunger"></div></div><span class="pc-label" data-i18n="menu.pc_hunger">饱食</span></div>
-          <div class="pc-bar"><span class="pc-ico">💧</span><div class="pc-track"><div class="pc-fill" id="pc-thirst"></div></div><span class="pc-label" data-i18n="menu.pc_thirst">水分</span></div>
-          <div class="pc-bar"><span class="pc-ico">💖</span><div class="pc-track"><div class="pc-fill" id="pc-mood"></div></div><span class="pc-label" data-i18n="menu.pc_mood">心情</span></div>
-          <div class="pc-bar"><span class="pc-ico">⚡</span><div class="pc-track"><div class="pc-fill" id="pc-energy"></div></div><span class="pc-label" data-i18n="menu.pc_energy">精力</span></div>
-          <div class="pc-bar"><span class="pc-ico">🫧</span><div class="pc-track"><div class="pc-fill" id="pc-clean"></div></div><span class="pc-label" data-i18n="menu.pc_clean">清洁</span></div>
-        </div>
-      </div>
       <div class="menu-scale-row" id="collar-row">
         <span class="menu-scale-label" data-i18n="menu.collar_label">3D 项圈铃铛</span>
         <div class="collar-pills">
@@ -164,6 +114,47 @@
           <button class="kb-pill" data-collar="green" data-i18n="menu.collar_green" type="button">绿</button>
         </div>
       </div>
+      <div class="menu-scale-row" id="nametag-row">
+        <label class="menu-scale-label" for="nametag-enabled" data-i18n="menu.nametag_short">小鱼猫牌</label>
+        <div class="nametag-input-wrap nametag-input-wrap-full">
+          <input
+            id="nametag-input"
+            class="nametag-input"
+            type="text"
+            size="1"
+            maxlength="8"
+            autocomplete="off"
+            spellcheck="false"
+            data-i18n-placeholder="menu.nametag_placeholder"
+            placeholder="输入猫咪名字…"
+            aria-label="Fish name tag"
+          />
+          <button
+            id="nametag-clear-btn"
+            class="nametag-clear-btn hidden"
+            type="button"
+            data-i18n-title="menu.nametag_clear_title"
+            title="清除猫牌名字"
+            aria-label="Clear"
+          >×</button>
+        </div>
+        <span class="nametag-switch">
+          <input id="nametag-enabled" type="checkbox" role="switch" checked />
+          <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+        </span>
+      </div>
+      <div class="menu-scale-row hidden" id="nametag-mat-row">
+        <span class="menu-scale-label" data-i18n="menu.nametag_material_short">鱼牌质感</span>
+        <div class="nametag-mat-swatches" role="radiogroup" aria-label="Fish tag finish">
+          <button class="tag-mat-swatch mat-silver active" data-tagmat="silver" title="拉丝钛银" aria-label="Silver" type="button"></button>
+          <button class="tag-mat-swatch mat-gold" data-tagmat="gold" title="香槟雾金" aria-label="Gold" type="button"></button>
+          <button class="tag-mat-swatch mat-rose" data-tagmat="rose" title="玫瑰金" aria-label="Rose gold" type="button"></button>
+          <button class="tag-mat-swatch mat-cobalt" data-tagmat="cobalt" title="宝石蓝" aria-label="Cobalt blue" type="button"></button>
+          <button class="tag-mat-swatch mat-obsidian" data-tagmat="obsidian" title="黑钛" aria-label="Obsidian" type="button"></button>
+          <button class="tag-mat-swatch mat-cream" data-tagmat="cream" title="奶油滴胶" aria-label="Cream enamel" type="button"></button>
+          <button class="tag-mat-swatch mat-crimson" data-tagmat="crimson" title="朱砂烤漆" aria-label="Crimson enamel" type="button"></button>
+        </div>
+      </div>
       <div class="menu-scale-row" id="headphone-row">
         <span class="menu-scale-label" data-i18n="menu.headphone_label">电竞耳机</span>
         <div class="render-mode-pills">
@@ -172,7 +163,38 @@
           <button class="kb-pill" data-headphonemode="on" data-i18n="menu.headphone_on" type="button">🎧 常戴</button>
         </div>
       </div>
+      <div class="menu-scale-row" id="tablet-row">
+        <span class="menu-scale-label" data-i18n="menu.tablet_short">数位板</span>
+        <div class="render-mode-pills">
+          <button class="kb-pill active" data-tabletmode="auto" data-i18n="menu.tablet_auto_short" type="button">自动</button>
+          <button class="kb-pill" data-tabletmode="mouse" data-i18n="menu.tablet_mouse_short" type="button">鼠标</button>
+          <button class="kb-pill" data-tabletmode="tablet" data-i18n="menu.tablet_on_short" type="button">常开</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="gamepad-row">
+        <span class="menu-scale-label" data-i18n="menu.gamepad_short">游戏手柄</span>
+        <div class="render-mode-pills">
+          <button class="kb-pill active" data-gamepadmode="auto" data-i18n="menu.gamepad_auto_short" type="button">自动</button>
+          <button class="kb-pill" data-gamepadmode="off" data-i18n="menu.gamepad_off_short" type="button">关闭</button>
+          <button class="kb-pill" data-gamepadmode="on" data-i18n="menu.gamepad_on_short" type="button">常开</button>
+        </div>
+      </div>
+      <div class="menu-scale-row" id="eye-gaze-row">
+        <span class="menu-scale-label" data-i18n="menu.eye_gaze_short">眼神跟随</span>
+        <div class="kb-pills">
+          <button class="kb-pill active" data-eyegazemode="screen" data-i18n="menu.eye_gaze_screen" data-i18n-title="menu.eye_gaze_screen_title" type="button">自然居中</button>
+          <button class="kb-pill" data-eyegazemode="window" data-i18n="menu.eye_gaze_window" data-i18n-title="menu.eye_gaze_window_title" type="button">直视鼠标</button>
+        </div>
+      </div>
       <div class="menu-sep"></div>
+      <button class="menu-item" data-action="feed-treat" id="btn-legacy-feed-treat">
+        <span data-i18n="menu.treat_feed_btn">🐟 喂一根猫条</span>
+      </button>
+      <button class="menu-item" data-action="eat-file" id="btn-eat-file">
+        <span>🐸 喂它吃掉一个文件…</span>
+        <span class="menu-hint">进回收站 · 可还原</span>
+      </button>
+      <input id="eat-file-input" type="file" multiple hidden />
       <button class="menu-item" data-action="toggle-privacy">
         <span data-i18n="menu.toggle_privacy">输密码自动闭眼防偷窥</span>
         <span class="menu-check" id="chk-privacy">✓</span>
@@ -189,17 +211,33 @@
         <span data-i18n="menu.toggle_sound">摸头呼噜声</span>
         <span class="menu-check" id="chk-sound">✓</span>
       </button>
+      <button class="menu-item" data-action="toggle-idle-purr">
+        <span data-i18n="menu.toggle_idle_purr">待机踩奶呼噜声</span>
+        <span class="menu-check" id="chk-idle-purr"></span>
+      </button>
       <button class="menu-item" data-action="toggle-typing-sound">
         <span data-i18n="menu.toggle_typing_sound">打字键鼠音效</span>
         <span class="menu-check" id="chk-typing-sound"></span>
+      </button>
+      <button class="menu-item" data-action="toggle-mute">
+        <span data-i18n="menu.mute_toggle">静音</span>
+        <span class="menu-check" id="chk-mute"></span>
       </button>
       <button class="menu-item" data-action="toggle-top">
         <span data-i18n="menu.toggle_top">始终置顶显示</span>
         <span class="menu-check" id="chk-top">✓</span>
       </button>
+      <button class="menu-item" data-action="toggle-yield-fullscreen">
+        <span data-i18n="menu.toggle_yield_fullscreen">全屏看视频/游戏自动退让</span>
+        <span class="menu-check" id="chk-yield-fullscreen"></span>
+      </button>
       <button class="menu-item" data-action="toggle-autostart">
         <span data-i18n="menu.toggle_autostart">开机自动启动</span>
         <span class="menu-check" id="chk-autostart"></span>
+      </button>
+      <button class="menu-item hidden" data-action="toggle-autostart-admin" id="btn-autostart-admin">
+        <span data-i18n="menu.toggle_autostart_admin">以管理员身份自启</span>
+        <span class="menu-check" id="chk-autostart-admin"></span>
       </button>
       <div class="menu-sep"></div>
       <button class="menu-item" data-action="toggle-mcp">
@@ -215,6 +253,28 @@
         <span class="menu-hint" id="hooks-copy-hint" data-i18n="menu.hooks_hint">写代码提醒</span>
       </button>
       <div class="menu-sep"></div>
+      <div class="menu-scale-row">
+        <span class="menu-scale-label" data-i18n="menu.kb_label">键盘配列与方向</span>
+        <div class="kb-pills kb-pills-4">
+          <button class="kb-pill active" data-kblayout="65" data-i18n="menu.kb_65_short">65%</button>
+          <button class="kb-pill" data-kblayout="98" data-i18n="menu.kb_98_short">98 键</button>
+          <button class="kb-pill" data-kblayout="108" data-i18n="menu.kb_108_short">108 键</button>
+          <button class="kb-pill" data-kblayout="macbook" data-i18n="menu.kb_macbook">MacBook</button>
+        </div>
+        <div class="kb-pills hidden" data-mac-finish>
+          <button class="kb-pill active" data-finish="black" data-i18n="menu.kb_black">黑色</button>
+          <button class="kb-pill" data-finish="white" data-i18n="menu.kb_white">白色</button>
+        </div>
+        <div class="kb-pills">
+          <button class="kb-pill active" data-kborient="cat" data-i18n="menu.kb_cat">面向猫咪</button>
+          <button class="kb-pill" data-kborient="viewer" data-i18n="menu.kb_viewer">面向观众</button>
+        </div>
+        <div class="kb-pills hidden" data-pad-options>
+          <button class="kb-pill active" data-pointer="mouse" data-i18n="menu.mouse">鼠标</button>
+          <button class="kb-pill" data-pointer="trackpad" data-i18n="menu.trackpad">触控板</button>
+        </div>
+        <span class="menu-hint hidden" data-pad-error data-i18n="menu.pad_unavailable">触点暂不可用，仍可显示点击反馈。</span>
+      </div>
       <div class="menu-scale-row">
         <div class="scale-header">
           <span class="menu-scale-label" data-i18n="menu.tail_label">尾巴拍键模式</span>
@@ -275,6 +335,49 @@
         </div>
       </div>
       <div class="menu-scale-row">
+        <div class="scale-header">
+          <div class="volume-head-left">
+            <button
+              class="volume-mute-btn"
+              id="btn-volume-mute"
+              data-action="toggle-mute"
+              type="button"
+              data-i18n-title="menu.mute_title"
+              title="静音 / 取消静音"
+              aria-label="Mute / Unmute"
+              aria-pressed="false"
+            >
+              <svg class="icon-vol-on" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+              <svg class="icon-vol-muted" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="22" y1="9" x2="16" y2="15"></line>
+                <line x1="16" y1="9" x2="22" y2="15"></line>
+              </svg>
+            </button>
+            <span class="menu-scale-label" data-i18n="menu.volume_label">声音音量</span>
+          </div>
+          <button class="scale-value-btn" id="volume-value" type="button" data-i18n-title="menu.volume_reset_title" title="点击复位 100%">100%</button>
+        </div>
+        <div class="scale-slider-wrap">
+          <input
+            type="range"
+            id="volume-slider"
+            class="scale-slider"
+            min="0"
+            max="100"
+            step="1"
+            value="100"
+          />
+          <div class="scale-ticks">
+            <span>0%</span>
+            <span>100%</span>
+          </div>
+        </div>
+      </div>
+      <div class="menu-scale-row">
         <span class="menu-scale-label" data-i18n="menu.perf_lang_label">帧率上限与界面语言</span>
         <div class="kb-pills">
           <button class="kb-pill active" data-fpscap="0" data-i18n="menu.fps_auto" type="button">60 流畅</button>
@@ -287,6 +390,10 @@
           <button class="kb-pill" data-lang="en-US" type="button">English</button>
           <button class="kb-pill" data-lang="ja-JP" type="button">日本語</button>
           <button class="kb-pill" data-lang="ko-KR" type="button">한국어</button>
+          <button class="kb-pill" data-lang="es-ES" type="button">Español</button>
+          <button class="kb-pill" data-lang="pt-BR" type="button">Português</button>
+          <button class="kb-pill" data-lang="ru-RU" type="button">Русский</button>
+          <button class="kb-pill" data-lang="de-DE" type="button">Deutsch</button>
         </div>
       </div>
       <div class="menu-sep"></div>
@@ -295,24 +402,19 @@
       </button>
       <button class="menu-item" data-action="desktop-shortcut" id="btn-desktop-shortcut">
         <span data-i18n="menu.desktop_shortcut">创建桌面图标</span>
-        <span class="menu-hint" id="shortcut-hint">DesktopPet</span>
+        <span class="menu-hint" id="shortcut-hint">KuroCat</span>
       </button>
-      <button class="menu-item" data-action="eat-file" id="btn-eat-file">
-        <span>🐸 喂它吃掉一个文件…</span>
-        <span class="menu-hint">进回收站 · 可还原</span>
-      </button>
-      <input id="eat-file-input" type="file" multiple hidden />
       <button class="menu-item" data-action="reset-pos">
         <span data-i18n="menu.reset_pos">重置位置到右下角</span>
       </button>
       <button class="menu-item" data-action="check-update" id="btn-check-update">
         <span id="update-btn-label">检查更新</span>
-        <span class="menu-hint" id="update-hint">v1.0.9</span>
+        <span class="menu-hint" id="update-hint">v5.1.3</span>
       </button>
       <button class="menu-item danger" data-action="quit">
-        <span data-i18n="menu.quit">退出 DesktopPet</span>
+        <span data-i18n="menu.quit">退出 KuroCat</span>
       </button>
-    </div>
+    </div></template>
 
     <script type="module" src="/src/main.ts"></script>
   </body>
